@@ -3,6 +3,8 @@ import ttkbootstrap as tb
 from tkinter import messagebox
 import threading
 import queue
+import webbrowser
+from urllib.parse import quote
 from database import (
     get_all_assets, add_asset, sell_asset, remove_asset, update_asset,
     update_asset_price, get_all_accounts, get_account, get_exchange_rates,
@@ -106,6 +108,8 @@ class AssetsView(tb.Frame):
         self._refresh_queue = None
         self._refresh_in_progress = False
         self._pending_selection = set()
+        # Запасное состояние для использования вкладки без контроллера.
+        self._local_price_directions = {}
         self._create_ui()
         self.bind('<Destroy>', self._on_destroy, add='+')
         self.refresh()
@@ -224,6 +228,8 @@ class AssetsView(tb.Frame):
         self.tree.bind('<Double-1>', lambda e: self._sell_asset())
         # Клик по активу при включённом поиске — сбросить фильтр и перейти к активу
         self.tree.bind('<ButtonRelease-1>', self._on_tree_click)
+        # Контекстное меню доступно только для строк с реальным активом
+        self.tree.bind('<Button-3>', self._on_tree_right_click)
 
         # Набор текста — живой фильтр. Вешаем на окно приложения, а не только
         # на таблицу: фильтр срабатывает и когда фокус остался на кнопке меню.
@@ -268,6 +274,105 @@ class AssetsView(tb.Frame):
             except (ValueError, TypeError):
                 continue
         return None
+
+    @staticmethod
+    def _calculate_price_direction(old_price, new_price):
+        """Вернуть направление изменения цены: ↑, ↓ или ~."""
+        try:
+            old = float(old_price or 0)
+            new = float(new_price)
+        except (TypeError, ValueError):
+            return None
+        if old <= 0:
+            return None
+
+        change_pct = (new - old) / old * 100.0
+        # Небольшой допуск исключает ошибки округления ровно на границе ±0,1%.
+        epsilon = 1e-9
+        if change_pct > 0.1 + epsilon:
+            return "↑"
+        if change_pct < -0.1 - epsilon:
+            return "↓"
+        return "~"
+
+    def _get_price_directions(self):
+        """Вернуть общий словарь направлений изменения цен."""
+        if self.controller is None:
+            return self._local_price_directions
+        directions = getattr(self.controller, "price_directions", None)
+        if directions is None:
+            directions = {}
+            self.controller.price_directions = directions
+        return directions
+
+    def _set_price_direction(self, asset_id, direction):
+        """Сохранить направление после успешного обновления цены."""
+        directions = self._get_price_directions()
+        if direction is None:
+            directions.pop(asset_id, None)
+        else:
+            directions[asset_id] = direction
+
+    @staticmethod
+    def _moex_url(asset):
+        """Построить ссылку на страницу инструмента на сайте MOEX."""
+        ticker = str(asset["ticker"] or "").strip()
+        isin = asset["isin"] if "isin" in asset.keys() else None
+        code = str(isin or ticker).strip()
+        if not code:
+            return None
+        return "https://www.moex.com/ru/issue.aspx?code=" + quote(code, safe="")
+
+    def _copy_asset_text(self, text):
+        """Скопировать текст актива в буфер обмена."""
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(str(text))
+        except tk.TclError:
+            pass
+
+    def _open_asset_on_moex(self, asset):
+        """Открыть страницу актива на сайте MOEX."""
+        url = self._moex_url(asset)
+        if not url:
+            messagebox.showwarning("Внимание", "Не удалось определить код инструмента")
+            return
+        webbrowser.open(url)
+
+    def _on_tree_right_click(self, event):
+        """Показать контекстное меню для строки под курсором."""
+        item_id = self.tree.identify_row(event.y)
+        if not item_id:
+            return
+        item = self.tree.item(item_id)
+        asset_id = self._extract_asset_id(item)
+        if not asset_id:
+            return  # заголовок группы или служебная строка
+
+        # Правый клик должен работать с строкой под курсором,
+        # даже если раньше была выбрана другая строка.
+        self.tree.selection_set(item_id)
+        self.tree.focus(item_id)
+        asset = get_asset(asset_id)
+        if not asset:
+            return
+
+        menu = tk.Menu(self.tree, tearoff=0)
+        menu.add_command(
+            label="Копировать название",
+            command=lambda: self._copy_asset_text(asset["name"] or ""),
+        )
+        menu.add_command(
+            label="Копировать тикер",
+            command=lambda: self._copy_asset_text(asset["ticker"]),
+        )
+        menu.add_command(
+            label="Открыть на MOEX",
+            command=lambda: self._open_asset_on_moex(asset),
+        )
+        # Сохраняем ссылку, чтобы меню не удалялось сборщиком мусора.
+        self._context_menu = menu
+        menu.post(event.x_root, event.y_root)
 
     def _on_tree_click(self, event):
         """Клик по активу при включённом поиске: сбросить фильтр и перейти к активу."""
@@ -408,6 +513,12 @@ class AssetsView(tb.Frame):
             ) if aid
         }
 
+        # Сохраняем старые цены для сравнения после записи нового значения.
+        old_prices = {
+            asset["id"]: asset["current_price"] or 0.0
+            for asset in assets
+        }
+
         self._refresh_in_progress = True
         self._refresh_queue = queue.Queue()
         self._refresh_cancel.clear()
@@ -418,7 +529,7 @@ class AssetsView(tb.Frame):
 
         threading.Thread(
             target=self._refresh_worker,
-            args=(assets,),
+            args=(assets, old_prices),
             daemon=True,
         ).start()
 
@@ -497,8 +608,9 @@ class AssetsView(tb.Frame):
         name = asset["name"] if "name" in asset.keys() else None
         return f"{ticker} ({name})" if name else str(ticker)
 
-    def _refresh_worker(self, assets):
+    def _refresh_worker(self, assets, old_prices=None):
         """Фоновый поток: fetch + update_db (без tkinter-вызовов)."""
+        old_prices = old_prices or {}
         total = len(assets)
         success = failed = not_found = skipped = auto_disabled = 0
         failed_names = []
@@ -555,6 +667,12 @@ class AssetsView(tb.Frame):
                     else:
                         update_asset_price(asset_id, price, now)
                     success += 1
+                    # Изменяем только общий словарь; таблица перерисуется
+                    # в главном потоке после завершения обновления.
+                    direction = self._calculate_price_direction(
+                        old_prices.get(asset_id), price
+                    )
+                    self._set_price_direction(asset_id, direction)
                     _msg = f"{ticker}: {price:.2f} ✓"
                 elif error == "network":
                     failed += 1
@@ -668,6 +786,7 @@ class AssetsView(tb.Frame):
 
         # Получаем курсы валют
         rates = get_exchange_rates()
+        price_directions = self._get_price_directions()
 
         # Группировка по брокерам
         grouped = {}
@@ -740,22 +859,26 @@ class AssetsView(tb.Frame):
                 # Название бумаги
                 name = asset["name"] or "—"
 
-                # Текущая цена с пометкой о актуальности
+                # Текущая цена и дата обновления
                 current_price = asset["current_price"] or 0
                 last_update = asset["last_update"]
 
                 # Проверяем актуальность цены
                 is_stale = self._is_price_stale(last_update)
 
-                if current_price > 0 and not is_stale:
+                if current_price > 0:
                     price_str = f"{current_price:.2f}"
                     update_display = last_update[:10] if last_update else "never"
-                elif current_price > 0 and is_stale:
-                    price_str = f"{current_price:.2f} (не актуально)"
-                    update_display = (last_update[:10] if last_update else "never") + " [старая]"
+                    if is_stale:
+                        update_display += " [старая]"
                 else:
                     price_str = "нет данных"
                     update_display = "never"
+
+                # Стрелка показывается только рядом с реальной текущей ценой.
+                direction = price_directions.get(asset["id"])
+                if current_price > 0 and direction:
+                    price_str = f"{price_str} {direction}"
 
                 # Уровень листинга
                 list_level = asset["list_level"]

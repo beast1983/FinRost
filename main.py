@@ -85,6 +85,10 @@ class InvestmentApp:
         # Текущий выбранный счёт (0 = все)
         self.selected_account_id = tk.IntVar(value=0)
 
+        # Направления изменения цен после ручного обновления.
+        # Хранятся в главном окне, чтобы переживать пересоздание вкладок.
+        self.price_directions = {}
+
         # Настройка стилей
         self.setup_styles()
 
