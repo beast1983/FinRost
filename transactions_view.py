@@ -5,6 +5,7 @@ from database import get_all_transactions, get_transactions_count, get_transacti
 from datetime import datetime
 import math
 from table_utils import apply_zebra
+import ui_theme
 
 
 _TYPE_DISPLAY = {
@@ -34,17 +35,26 @@ _MONTH_DISPLAY = {
 }
 
 _TYPE_COLORS = {
-    'пополнение': 'green',
-    'списание': 'red',
-    'покупка': 'blue',
-    'продажа': 'darkgreen',
-    'купон': 'purple',
-    'дивиденд': 'purple',
+    'пополнение': ui_theme.ACCENT_STRONG,
+    'списание': ui_theme.DANGER,
+    'покупка': ui_theme.INFO,
+    'продажа': ui_theme.ACCENT_STRONG,
+    'купон': ui_theme.PURPLE,
+    'дивиденд': ui_theme.PURPLE,
+}
+
+_TYPE_TAGS = {
+    'пополнение': 'tx_deposit',
+    'списание': 'tx_withdrawal',
+    'покупка': 'tx_purchase',
+    'продажа': 'tx_sale',
+    'купон': 'tx_coupon',
+    'дивиденд': 'tx_dividend',
 }
 
 
 class TransactionsView(tb.Frame):
-    """Вкладка 'Все транзакции' — история всех операций."""
+    """Вкладка 'Транзакции' — история всех операций."""
 
     def __init__(self, parent, controller=None):
         super().__init__(parent)
@@ -60,9 +70,14 @@ class TransactionsView(tb.Frame):
 
     def _create_ui(self):
         """Создание интерфейса."""
+        # Сетка позволяет зарезервировать место для пагинации,
+        # не сжимая кнопки при большом числе строк таблицы.
+        self.rowconfigure(1, weight=1)
+        self.columnconfigure(0, weight=1)
+
         # Фильтры
         filter_frame = tb.Frame(self)
-        filter_frame.pack(fill=tk.X, padx=5, pady=5)
+        filter_frame.grid(row=0, column=0, sticky=tk.EW, padx=5, pady=5)
 
         # Год
         tb.Label(filter_frame, text="Год:").pack(side=tk.LEFT, padx=(0, 2))
@@ -122,8 +137,8 @@ class TransactionsView(tb.Frame):
         scrollbar = tb.Scrollbar(self, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscroll=scrollbar.set)
 
-        self.tree.pack(fill=tk.BOTH, expand=True, padx=5, pady=(5, 0))
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 5), pady=(5, 0))
+        self.tree.grid(row=1, column=0, sticky=tk.NSEW, padx=5, pady=(5, 0))
+        scrollbar.grid(row=1, column=1, sticky=tk.NS, padx=(0, 5), pady=(5, 0))
 
         # Пагинация
         self._create_pagination()
@@ -131,7 +146,9 @@ class TransactionsView(tb.Frame):
     def _create_pagination(self):
         """Рамка пагинации под таблицей."""
         self.pagination_frame = tb.Frame(self)
-        self.pagination_frame.pack(fill=tk.X, padx=5, pady=(0, 5))
+        self.pagination_frame.grid(
+            row=2, column=0, columnspan=2, sticky=tk.EW, padx=5, pady=(0, 5)
+        )
 
         self.prev_btn = tb.Button(self.pagination_frame, text="◀ Назад", command=self._prev_page, bootstyle="secondary")
         self.prev_btn.pack(side=tk.LEFT, padx=2)
@@ -277,9 +294,7 @@ class TransactionsView(tb.Frame):
                 tx["currency_code"] or "RUB",
                 tx["notes"] or ""
             )
-            tag = ''
-            if color:
-                tag = 'colored'
+            tag = _TYPE_TAGS.get(tx["tx_type"], '')
             self.tree.insert('', tk.END, values=values, tags=(tag,))
             if tag:
                 self.tree.tag_configure(tag, foreground=color)

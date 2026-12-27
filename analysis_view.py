@@ -23,6 +23,7 @@ from performance import (
     build_xirr_cashflows,
 )
 from table_utils import apply_zebra
+import ui_theme
 
 MONTHS_RU = [
     'Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн',
@@ -101,7 +102,7 @@ class DynamicsTab(tb.Frame):
         self.canvas = FigureCanvasTkAgg(self.figure, master=chart_frame)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
 
-        table_frame = tb.LabelFrame(self, text="Доходность", padx=5, pady=5)
+        table_frame = ui_theme.LabelFrame(self, text="Доходность", padx=5, pady=5)
         table_frame.pack(fill=tk.X, padx=10, pady=(0, 10))
 
         columns = ('month', 'deposits', 'assets', 'balance', 'total', 'income', 'pct')
@@ -164,6 +165,7 @@ class DynamicsTab(tb.Frame):
         if not rows:
             self.ax.clear()
             self.ax.set_title("Нет данных")
+            ui_theme.style_chart(self.figure, self.ax)
             self.canvas.draw()
             try:
                 for item in self.tree.get_children():
@@ -198,9 +200,9 @@ class DynamicsTab(tb.Frame):
         self.ax.set_title(chart_title, fontsize=12)
 
         x = list(range(len(months)))
-        self.ax.plot(x, totals, color='blue', linewidth=2, label='Итого портфель')
-        self.ax.plot(x, assets_vals, color='green', linewidth=2, label='Активы')
-        self.ax.plot(x, balances, color='orange', linewidth=2, label='Деньги на счету')
+        self.ax.plot(x, totals, color=ui_theme.INFO, linewidth=2, label='Итого портфель')
+        self.ax.plot(x, assets_vals, color=ui_theme.ACCENT_STRONG, linewidth=2, label='Активы')
+        self.ax.plot(x, balances, color=ui_theme.WARNING, linewidth=2, label='Деньги на счету')
 
         unique_years = []
         for y in year_labels:
@@ -212,7 +214,7 @@ class DynamicsTab(tb.Frame):
             for i in range(len(months)):
                 if year_labels[i] != unique_years[0] and year_labels[i] != year_labels[i - 1]:
                     px = i - 0.5
-                    self.ax.axvline(x=px, color='gray', linewidth=0.8, alpha=0.7)
+                    self.ax.axvline(x=px, color=ui_theme.TEXT_2, linewidth=0.8, alpha=0.7)
                     self.ax.text(px, -0.15, str(year_labels[i]),
                                  transform=bt, ha='center', va='top', fontsize=9,
                                  fontweight='bold')
@@ -224,6 +226,7 @@ class DynamicsTab(tb.Frame):
         self.ax.grid(True, alpha=0.3)
         self.ax.yaxis.set_major_formatter(FuncFormatter(_format_rub))
         self.ax.tick_params(axis='y', labelsize=7)
+        ui_theme.style_chart(self.figure, self.ax)
         self.figure.tight_layout()
         self.canvas.draw()
 
@@ -345,7 +348,7 @@ class IncomeTab(tb.Frame):
         self.canvas.mpl_connect("axes_leave_event", self._on_leave)
 
         # Таблица
-        table_frame = tb.LabelFrame(self, text="Доходы", padx=5, pady=5)
+        table_frame = ui_theme.LabelFrame(self, text="Доходы", padx=5, pady=5)
         table_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
 
         columns = ('month', 'ticker', 'name', 'tx_type', 'amount', 'currency', 'amount_rub', 'account')
@@ -413,6 +416,7 @@ class IncomeTab(tb.Frame):
             self.ax.clear()
             self._create_tooltip()
             self.ax.set_title("Нет данных")
+            ui_theme.style_chart(self.figure, self.ax)
             self.canvas.draw()
             try:
                 for item in self.tree.get_children():
@@ -464,14 +468,14 @@ class IncomeTab(tb.Frame):
         width = 0.6
 
         if type_filter == 'Все доходы':
-            bars_c = self.ax.bar(x, coupons, width, label='Купоны', color='orange')
-            bars_d = self.ax.bar(x, dividends, width, bottom=coupons, label='Дивиденды', color='green')
+            bars_c = self.ax.bar(x, coupons, width, label='Купоны', color=ui_theme.WARNING)
+            bars_d = self.ax.bar(x, dividends, width, bottom=coupons, label='Дивиденды', color=ui_theme.ACCENT_STRONG)
             self._bar_rects = list(zip(bars_c, bars_d))
         elif type_filter == 'Купоны':
-            bars_c = self.ax.bar(x, coupons, width, label='Купоны', color='orange')
+            bars_c = self.ax.bar(x, coupons, width, label='Купоны', color=ui_theme.WARNING)
             self._bar_rects = [(b, None) for b in bars_c]
         elif type_filter == 'Дивиденды':
-            bars_d = self.ax.bar(x, dividends, width, label='Дивиденды', color='green')
+            bars_d = self.ax.bar(x, dividends, width, label='Дивиденды', color=ui_theme.ACCENT_STRONG)
             self._bar_rects = [(None, b) for b in bars_d]
         self._hover_bars = list(zip(month_names, coupons, dividends))
 
@@ -485,7 +489,7 @@ class IncomeTab(tb.Frame):
             for i in range(len(month_names)):
                 if year_labels[i] != unique_years[0] and year_labels[i] != year_labels[i - 1]:
                     px = i - 0.5
-                    self.ax.axvline(x=px, color='gray', linewidth=0.8, alpha=0.7)
+                    self.ax.axvline(x=px, color=ui_theme.TEXT_2, linewidth=0.8, alpha=0.7)
                     self.ax.text(px, -0.15, str(year_labels[i]),
                                  transform=bt, ha='center', va='top', fontsize=9,
                                  fontweight='bold')
@@ -499,6 +503,7 @@ class IncomeTab(tb.Frame):
         self.ax.grid(True, alpha=0.3, axis='y')
         self.ax.yaxis.set_major_formatter(FuncFormatter(_format_rub))
         self.ax.tick_params(axis='y', labelsize=7)
+        ui_theme.style_chart(self.figure, self.ax)
         self.figure.tight_layout()
         self.canvas.draw()
 
@@ -644,7 +649,7 @@ class DealsTab(tb.Frame):
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
 
         # Таблица
-        table_frame = tb.LabelFrame(self, text="Финрез", padx=5, pady=5)
+        table_frame = ui_theme.LabelFrame(self, text="Финрез", padx=5, pady=5)
         table_frame.pack(fill=tk.X, padx=10, pady=(0, 5))
 
         columns = ('date', 'ticker', 'name', 'tx_type', 'qty', 'price',
@@ -774,10 +779,10 @@ class DealsTab(tb.Frame):
             loss_x = [i for i, p in enumerate(profit_values) if p < 0]
             loss_y = [profit_values[i] for i in loss_x]
             if profit_x:
-                self.ax.bar(profit_x, profit_y, color='green', label='Прибыль')
+                self.ax.bar(profit_x, profit_y, color=ui_theme.ACCENT_STRONG, label='Прибыль')
             if loss_x:
-                self.ax.bar(loss_x, loss_y, color='red', label='Убыток')
-            self.ax.axhline(y=0, color='black', linewidth=0.5)
+                self.ax.bar(loss_x, loss_y, color=ui_theme.DANGER, label='Убыток')
+            self.ax.axhline(y=0, color=ui_theme.TEXT_2, linewidth=0.5)
 
             unique_years = []
             for y in year_labels:
@@ -789,7 +794,7 @@ class DealsTab(tb.Frame):
                 for i in range(len(month_names)):
                     if year_labels[i] != unique_years[0] and year_labels[i] != year_labels[i - 1]:
                         px = i - 0.5
-                        self.ax.axvline(x=px, color='gray', linewidth=0.8, alpha=0.7)
+                        self.ax.axvline(x=px, color=ui_theme.TEXT_2, linewidth=0.8, alpha=0.7)
                         self.ax.text(px, -0.15, str(year_labels[i]),
                                      transform=bt, ha='center', va='top', fontsize=9,
                                      fontweight='bold')
@@ -804,6 +809,7 @@ class DealsTab(tb.Frame):
             self.ax.tick_params(axis='y', labelsize=7)
         else:
             self.ax.set_title("Нет данных о продажах")
+        ui_theme.style_chart(self.figure, self.ax)
         self.figure.tight_layout()
         self.canvas.draw()
 
@@ -969,25 +975,23 @@ class PerformanceTab(tb.Frame):
         metrics_frame = tb.Frame(self)
         metrics_frame.pack(fill=tk.X, padx=10, pady=(5, 5))
 
-        xirr_card = tb.LabelFrame(metrics_frame, text="Внутренняя доходность (XIRR)", padx=12, pady=12)
+        xirr_card = ui_theme.LabelFrame(metrics_frame, text="Внутренняя доходность (XIRR)", padx=12, pady=12)
         xirr_card.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
         self.xirr_value_label = tb.Label(
-            xirr_card, text="—", font=("Segoe UI", 22, "bold"),
-            bootstyle="secondary", anchor=tk.CENTER,
+            xirr_card, text="—", style='Metric.TLabel', anchor=tk.CENTER,
         )
         self.xirr_value_label.pack(fill=tk.X)
         tb.Label(xirr_card, text="годовых", anchor=tk.CENTER,
-                 bootstyle="secondary").pack(fill=tk.X)
+                 style='MetricMuted.TLabel').pack(fill=tk.X)
 
-        twr_card = tb.LabelFrame(metrics_frame, text="Чистый прирост активов (TWR)", padx=12, pady=12)
+        twr_card = ui_theme.LabelFrame(metrics_frame, text="Чистый прирост активов (TWR)", padx=12, pady=12)
         twr_card.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(5, 0))
         self.twr_value_label = tb.Label(
-            twr_card, text="—", font=("Segoe UI", 22, "bold"),
-            bootstyle="secondary", anchor=tk.CENTER,
+            twr_card, text="—", style='Metric.TLabel', anchor=tk.CENTER,
         )
         self.twr_value_label.pack(fill=tk.X)
         tb.Label(twr_card, text="за период", anchor=tk.CENTER,
-                 bootstyle="secondary").pack(fill=tk.X)
+                 style='MetricMuted.TLabel').pack(fill=tk.X)
 
         # График TWR
         chart_frame = tb.Frame(self)
@@ -1036,8 +1040,8 @@ class PerformanceTab(tb.Frame):
         self._has_data = bool(rows)
 
         if not rows:
-            self.xirr_value_label.configure(text="—", bootstyle="secondary")
-            self.twr_value_label.configure(text="—", bootstyle="secondary")
+            self.xirr_value_label.configure(text="—", style='Metric.TLabel')
+            self.twr_value_label.configure(text="—", style='Metric.TLabel')
             self._draw_chart()
             return
 
@@ -1054,14 +1058,14 @@ class PerformanceTab(tb.Frame):
         if xirr_rate is not None:
             self.xirr_value_label.configure(
                 text=f"{xirr_rate * 100:+.2f} %",
-                bootstyle="success" if xirr_rate >= 0 else "danger",
+                style='MetricSuccess.TLabel' if xirr_rate >= 0 else 'MetricDanger.TLabel',
             )
         else:
-            self.xirr_value_label.configure(text="—", bootstyle="secondary")
+            self.xirr_value_label.configure(text="—", style='Metric.TLabel')
 
         self.twr_value_label.configure(
             text=f"{twr_total * 100:+.2f} %",
-            bootstyle="success" if twr_total >= 0 else "danger",
+            style='MetricSuccess.TLabel' if twr_total >= 0 else 'MetricDanger.TLabel',
         )
 
         # Сохраняем данные для перерисовки при смене вида
@@ -1080,6 +1084,7 @@ class PerformanceTab(tb.Frame):
             self.ax.set_xticks([])
             self.ax.set_yticks([])
             self.figure.tight_layout()
+            ui_theme.style_chart(self.figure, self.ax)
             self.canvas.draw()
             return
 
@@ -1105,18 +1110,18 @@ class PerformanceTab(tb.Frame):
             monthly_vals = [p[1] for p in twr_points]
             pos = [v if v >= 0 else 0.0 for v in monthly_vals]
             neg = [v if v < 0 else 0.0 for v in monthly_vals]
-            self.ax.bar(x, pos, color='green', width=0.65, edgecolor='none')
-            self.ax.bar(x, neg, color='red', width=0.65, edgecolor='none')
-            self.ax.axhline(y=0, color='black', linewidth=0.6)
+            self.ax.bar(x, pos, color=ui_theme.ACCENT_STRONG, width=0.65, edgecolor='none')
+            self.ax.bar(x, neg, color=ui_theme.DANGER, width=0.65, edgecolor='none')
+            self.ax.axhline(y=0, color=ui_theme.TEXT_2, linewidth=0.6)
 
             # Подписи значений над/под каждым баром
             for i, v in enumerate(monthly_vals):
                 if v >= 0:
                     self.ax.text(i, v, f"{v:+.2f}%", ha='center', va='bottom',
-                                 color='green', fontsize=7)
+                                 color=ui_theme.ACCENT_STRONG, fontsize=7)
                 else:
                     self.ax.text(i, v, f"{v:+.2f}%", ha='center', va='top',
-                                 color='red', fontsize=7)
+                                 color=ui_theme.DANGER, fontsize=7)
 
             if year_from == year_to:
                 chart_title = f"Помесячная доходность портфеля (TWR, %) — {year_from} г."
@@ -1125,10 +1130,10 @@ class PerformanceTab(tb.Frame):
         else:
             # График накопительного TWR
             values = [p[2] for p in twr_points]
-            line_color = 'green' if twr_total >= 0 else 'red'
+            line_color = ui_theme.ACCENT_STRONG if twr_total >= 0 else ui_theme.DANGER
             self.ax.plot(x, values, color=line_color, linewidth=2, marker='o', markersize=4)
             self.ax.fill_between(x, values, 0, color=line_color, alpha=0.12)
-            self.ax.axhline(y=0, color='black', linewidth=0.5)
+            self.ax.axhline(y=0, color=ui_theme.TEXT_2, linewidth=0.5)
 
             if year_from == year_to:
                 chart_title = f"Изменение доходности портфеля (TWR, %) — {year_from} г."
@@ -1147,7 +1152,7 @@ class PerformanceTab(tb.Frame):
             for i in range(len(months)):
                 if year_labels[i] != unique_years[0] and year_labels[i] != year_labels[i - 1]:
                     px = i - 0.5
-                    self.ax.axvline(x=px, color='gray', linewidth=0.8, alpha=0.7)
+                    self.ax.axvline(x=px, color=ui_theme.TEXT_2, linewidth=0.8, alpha=0.7)
                     self.ax.text(px, -0.15, str(year_labels[i]),
                                  transform=bt, ha='center', va='top', fontsize=9,
                                  fontweight='bold')
@@ -1158,6 +1163,7 @@ class PerformanceTab(tb.Frame):
         self.ax.grid(True, alpha=0.3)
         self.ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: f"{v:.0f} %"))
         self.ax.tick_params(axis='y', labelsize=7)
+        ui_theme.style_chart(self.figure, self.ax)
         self.figure.tight_layout()
         self.canvas.draw()
 

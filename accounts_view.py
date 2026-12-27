@@ -76,7 +76,7 @@ def _center_dialog(dialog, width, height):
 
 
 class AccountsView(tb.Frame):
-    """Окно управления депозитными счетами."""
+    """Окно управления счетами."""
 
     def __init__(self, parent, controller=None):
         super().__init__(parent)
@@ -132,7 +132,7 @@ class AccountsView(tb.Frame):
 
         # Статус бар
         self.status_var = tk.StringVar(value="Готово")
-        status_bar = tb.Label(self, textvariable=self.status_var, relief=tk.SUNKEN, anchor=tk.W)
+        status_bar = tb.Label(self, textvariable=self.status_var, style='Muted.TLabel', anchor=tk.W)
         status_bar.pack(fill=tk.X, side=tk.BOTTOM, padx=5, pady=(0, 5))
 
         # Двойной клик — редактировать

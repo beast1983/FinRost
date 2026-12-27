@@ -1,0 +1,1470 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ФинРост — концепт интерфейса</title>
+<style>
+/* ============================================================
+   ФинРост — концепт нового интерфейса (макет).
+   Всё в одном файле, без внешних зависимостей — можно открыть
+   двойным кликом. Данные демонстрационные.
+   ============================================================ */
+:root{
+  --bg:#f2f5f9;
+  --surface:#ffffff;
+  --surface-2:#f7f9fc;
+  --border:#e4e9f1;
+  --text:#0f172a;
+  --text-2:#64748b;
+  --text-3:#94a3b8;
+  --accent:#10b981;
+  --accent-strong:#059669;
+  --accent-soft:#d9f5e9;
+  --accent-soft-2:#eafcf4;
+  --danger:#ef4444;
+  --danger-soft:#fee2e2;
+  --warning:#f59e0b;
+  --warning-soft:#fef3c7;
+  --info:#3b82f6;
+  --info-soft:#dbeafe;
+  --purple:#8b5cf6;
+  --purple-soft:#ede9fe;
+  --sidebar-bg:#0e1626;
+  --sidebar-bg-2:#16213a;
+  --sidebar-text:#8fa1bd;
+  --radius:12px;
+  --radius-sm:9px;
+  --shadow:0 1px 2px rgba(15,23,42,.05), 0 4px 16px rgba(15,23,42,.05);
+  --shadow-lg:0 12px 40px rgba(15,23,42,.18);
+}
+[data-theme="dark"]{
+  --bg:#0b1220;
+  --surface:#121b2e;
+  --surface-2:#0e1626;
+  --border:#22304a;
+  --text:#e6edf7;
+  --text-2:#93a4bf;
+  --text-3:#64748b;
+  --accent:#34d399;
+  --accent-strong:#10b981;
+  --accent-soft:#0c2f25;
+  --accent-soft-2:#0a2620;
+  --danger:#f87171;
+  --danger-soft:#3b1518;
+  --warning:#fbbf24;
+  --warning-soft:#33260a;
+  --info:#60a5fa;
+  --info-soft:#12233f;
+  --purple:#a78bfa;
+  --purple-soft:#241b3d;
+  --sidebar-bg:#080d18;
+  --sidebar-bg-2:#0e1626;
+  --shadow:0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+  --shadow-lg:0 12px 40px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  background:var(--bg);color:var(--text);font-size:14px;line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+}
+.ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic-sm{width:15px;height:15px}
+button{font-family:inherit}
+/* ---------- Каркас ---------- */
+.app{display:flex;height:100vh;overflow:hidden}
+.sidebar{
+  width:236px;flex:none;background:var(--sidebar-bg);color:var(--sidebar-text);
+  display:flex;flex-direction:column;padding:18px 14px;gap:4px;
+}
+.logo{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
+.logo-mark{
+  width:36px;height:36px;border-radius:10px;flex:none;
+  background:linear-gradient(135deg,#10b981,#0ea5e9);
+  display:flex;align-items:center;justify-content:center;color:#fff;
+}
+.logo-name{font-size:17px;font-weight:700;color:#f1f5f9;letter-spacing:.2px}
+.logo-sub{font-size:11px;color:var(--sidebar-text);opacity:.8}
+.nav{display:flex;flex-direction:column;gap:2px;flex:1;overflow-y:auto}
+.nav-item{
+  display:flex;align-items:center;gap:11px;width:100%;
+  padding:10px 12px;border:none;border-radius:10px;cursor:pointer;
+  background:transparent;color:var(--sidebar-text);
+  font-size:13.5px;font-weight:600;text-align:left;position:relative;
+  transition:background .15s,color .15s;
+}
+.nav-item:hover{background:var(--sidebar-bg-2);color:#e2e8f0}
+.nav-item.active{background:var(--sidebar-bg-2);color:#fff}
+.nav-item.active::before{
+  content:"";position:absolute;left:-14px;top:8px;bottom:8px;width:3px;
+  border-radius:0 3px 3px 0;background:var(--accent);
+}
+.nav-item.active .ic{color:var(--accent)}
+.sidebar-footer{border-top:1px solid rgba(148,163,184,.15);padding-top:12px;display:flex;flex-direction:column;gap:10px}
+.api-status{display:flex;align-items:center;gap:8px;font-size:12px;padding:0 8px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(16,185,129,.2)}
+.theme-row{display:flex;align-items:center;justify-content:space-between;padding:0 8px}
+.theme-row span{font-size:12px}
+.icon-btn{
+  width:32px;height:32px;border-radius:8px;border:1px solid rgba(148,163,184,.25);
+  background:transparent;color:var(--sidebar-text);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;transition:.15s;
+}
+.icon-btn:hover{background:var(--sidebar-bg-2);color:#fff}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+/* ---------- Верхняя панель ---------- */
+.topbar{
+  height:60px;flex:none;background:var(--surface);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:14px;padding:0 22px;
+}
+.account-pick{display:flex;align-items:center;gap:9px}
+.account-pick label{font-size:12px;color:var(--text-2);font-weight:600}
+.select{
+  appearance:none;background:var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
+  border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:8px 32px 8px 12px;font-size:13px;font-weight:600;color:var(--text);
+  cursor:pointer;min-width:200px;
+}
+.select:focus{outline:2px solid var(--accent);outline-offset:1px}
+.topbar-spacer{flex:1}
+.portfolio-chip{
+  display:flex;align-items:center;gap:8px;background:var(--accent-soft-2);
+  border:1px solid var(--accent-soft);color:var(--text);
+  padding:7px 14px;border-radius:99px;font-size:13px;font-weight:700;
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.portfolio-chip small{color:var(--text-2);font-weight:600}
+.portfolio-chip .up{color:var(--accent-strong)}
+.updated-hint{font-size:12px;color:var(--text-3);white-space:nowrap}
+/* ---------- Контент ---------- */
+.content{flex:1;overflow-y:auto;padding:24px 26px 40px}
+.section{display:none;animation:fadeIn .18s ease}
+.section.active{display:block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.page-head{display:flex;align-items:flex-end;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.page-head h1{font-size:21px;font-weight:700;letter-spacing:-.2px}
+.page-head .subtitle{font-size:13px;color:var(--text-2);margin-top:2px}
+.page-head .actions{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+</style><style>
+/* ---------- Кнопки ---------- */
+.btn{
+  display:inline-flex;align-items:center;gap:7px;justify-content:center;
+  border-radius:var(--radius-sm);border:1px solid transparent;
+  padding:8px 15px;font-size:13px;font-weight:600;cursor:pointer;
+  transition:background .15s,border-color .15s,color .15s,transform .05s;
+  white-space:nowrap;
+}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:var(--accent);color:#fff;box-shadow:0 1px 2px rgba(5,150,105,.3)}
+.btn-primary:hover{background:var(--accent-strong)}
+.btn-ghost{background:var(--surface);border-color:var(--border);color:var(--text)}
+.btn-ghost:hover{background:var(--surface-2);border-color:var(--text-3)}
+.btn-soft{background:var(--accent-soft);color:var(--accent-strong)}
+.btn-soft:hover{background:var(--accent-soft);filter:brightness(.97)}
+.btn-danger{background:var(--surface);border-color:var(--border);color:var(--danger)}
+.btn-danger:hover{background:var(--danger-soft);border-color:var(--danger)}
+.btn-sm{padding:5px 11px;font-size:12.5px;border-radius:8px}
+.btn .ic{width:16px;height:16px}
+.spinning .ic{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* ---------- Карточки ---------- */
+.card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.card-head{
+  display:flex;align-items:center;gap:10px;
+  padding:14px 18px;border-bottom:1px solid var(--border);
+}
+.card-head h3{font-size:14px;font-weight:700}
+.card-head .hint{font-size:12px;color:var(--text-2)}
+.card-head .actions{margin-left:auto;display:flex;gap:6px;align-items:center}
+.card-body{padding:16px 18px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid-3-1{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+@media(max-width:1100px){.grid-2,.grid-3-1{grid-template-columns:1fr}}
+/* ---------- KPI ---------- */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin-bottom:18px}
+.kpi{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:16px 18px;display:flex;flex-direction:column;gap:6px;
+  position:relative;overflow:hidden;
+}
+.kpi .kpi-label{font-size:12px;font-weight:600;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.kpi .kpi-value{font-size:24px;font-weight:700;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+.kpi .kpi-delta{font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:5px}
+.kpi .spark{position:absolute;right:10px;bottom:10px;opacity:.9}
+.up{color:var(--accent-strong)}
+.down{color:var(--danger)}
+.muted{color:var(--text-2)}
+/* ---------- Таблицы ---------- */
+.tbl-wrap{overflow:auto;max-height:560px;border-radius:0 0 var(--radius) var(--radius)}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.tbl thead th{
+  position:sticky;top:0;z-index:2;background:var(--surface-2);
+  font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;
+  color:var(--text-2);text-align:left;padding:10px 14px;
+  border-bottom:1px solid var(--border);white-space:nowrap;
+}
+.tbl tbody td{
+  padding:9px 14px;border-bottom:1px solid var(--border);
+  color:var(--text);vertical-align:middle;white-space:nowrap;
+}
+.tbl tbody tr:last-child td{border-bottom:none}
+.tbl tbody tr[data-selectable]{cursor:pointer}
+.tbl tbody tr[data-selectable]:hover td{background:var(--surface-2)}
+.tbl tbody tr.selected td{background:var(--accent-soft-2)}
+.tbl .num{text-align:right;font-variant-numeric:tabular-nums}
+.tbl thead th.num{text-align:right}
+.tbl .strong{font-weight:700}
+.tbl .sub{display:block;font-size:11.5px;color:var(--text-2);font-weight:400}
+.group-row td{
+  background:var(--surface-2)!important;font-weight:700;font-size:12px;
+  color:var(--text-2);text-transform:uppercase;letter-spacing:.4px;padding:7px 14px;
+}
+.group-row .sum{float:right;font-variant-numeric:tabular-nums;text-transform:none;letter-spacing:0}
+tr.alert-row td{background:var(--warning-soft)!important}
+tr.alert-row td:first-child{box-shadow:inset 3px 0 0 var(--warning)}
+/* ---------- Бейджи ---------- */
+.badge{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:3px 9px;border-radius:99px;font-size:11.5px;font-weight:700;
+}
+.badge-green{background:var(--accent-soft);color:var(--accent-strong)}
+.badge-blue{background:var(--info-soft);color:var(--info)}
+.badge-red{background:var(--danger-soft);color:var(--danger)}
+.badge-purple{background:var(--purple-soft);color:var(--purple)}
+.badge-amber{background:var(--warning-soft);color:#b45309}
+.badge-gray{background:var(--surface-2);color:var(--text-2);border:1px solid var(--border)}
+/* ---------- Прогресс-бар (доля портфеля) ---------- */
+.pct-cell{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.pct-bar{width:64px;height:5px;border-radius:99px;background:var(--border);overflow:hidden;flex:none}
+.pct-bar i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+/* ---------- Фильтры / чипы / сегменты ---------- */
+.toolbar{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:12px 16px;border-bottom:1px solid var(--border);
+}
+.search{
+  display:flex;align-items:center;gap:8px;background:var(--surface-2);
+  border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:7px 12px;min-width:230px;color:var(--text-2);
+}
+.search input{border:none;background:transparent;outline:none;font-size:13px;color:var(--text);width:100%}
+.search .ic{color:var(--text-3)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{
+  border:1px solid var(--border);background:var(--surface);color:var(--text-2);
+  padding:6px 13px;border-radius:99px;font-size:12.5px;font-weight:600;cursor:pointer;
+  transition:.15s;
+}
+.chip:hover{border-color:var(--text-3);color:var(--text)}
+.chip.active{background:var(--accent-soft);border-color:var(--accent-soft);color:var(--accent-strong)}
+.seg{
+  display:inline-flex;background:var(--surface-2);border:1px solid var(--border);
+  border-radius:11px;padding:3px;gap:2px;
+}
+.seg button{
+  border:none;background:transparent;color:var(--text-2);
+  padding:7px 15px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s;
+}
+.seg button:hover{color:var(--text)}
+.seg button.active{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(15,23,42,.1)}
+/* ---------- Пагинация / футер таблицы ---------- */
+.tbl-footer{
+  display:flex;align-items:center;gap:10px;padding:10px 16px;
+  border-top:1px solid var(--border);font-size:12.5px;color:var(--text-2);
+}
+.tbl-footer .spacer{flex:1}
+/* ---------- Переключатель (тумблер) ---------- */
+.switch{position:relative;display:inline-block;width:36px;height:20px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.switch .slider{
+  position:absolute;inset:0;border-radius:99px;background:var(--border);
+  transition:.2s;cursor:pointer;
+}
+.switch .slider::before{
+  content:"";position:absolute;width:14px;height:14px;border-radius:50%;
+  left:3px;top:3px;background:#fff;transition:.2s;box-shadow:0 1px 2px rgba(0,0,0,.25);
+}
+.switch input:checked + .slider{background:var(--accent)}
+.switch input:checked + .slider::before{transform:translateX(16px)}
+/* ---------- Формы ---------- */
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+.form-grid .full{grid-column:1/-1}
+.field label{display:block;font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:5px}
+.input{
+  width:100%;border:1px solid var(--border);border-radius:var(--radius-sm);
+  background:var(--surface);color:var(--text);padding:9px 12px;font-size:13.5px;
+}
+.input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+.input-prefix{position:relative}
+.input-prefix .input{padding-left:30px}
+.input-prefix span{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--text-3);font-weight:700;font-size:13px}
+.check-row{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--text);cursor:pointer}
+.check-row input{width:16px;height:16px;accent-color:var(--accent);cursor:pointer}
+/* ---------- Срез: список слева ---------- */
+.split{display:grid;grid-template-columns:290px 1fr;gap:16px;align-items:start}
+@media(max-width:1000px){.split{grid-template-columns:1fr}}
+.snap-list{display:flex;flex-direction:column;gap:8px;padding:12px}
+.snap{
+  border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:10px 13px;cursor:pointer;background:var(--surface);transition:.15s;
+}
+.snap:hover{border-color:var(--text-3)}
+.snap.active{border-color:var(--accent);background:var(--accent-soft-2);box-shadow:0 0 0 1px var(--accent)}
+.snap .snap-date{font-weight:700;font-size:13.5px}
+.snap .snap-row{display:flex;justify-content:space-between;margin-top:3px;font-size:12.5px;color:var(--text-2);font-variant-numeric:tabular-nums}
+/* ---------- Модалка ---------- */
+.modal-backdrop{
+  position:fixed;inset:0;background:rgba(8,13,24,.5);backdrop-filter:blur(2px);
+  display:none;align-items:center;justify-content:center;z-index:60;padding:20px;
+}
+.modal-backdrop.open{display:flex}
+.modal{
+  background:var(--surface);border-radius:16px;box-shadow:var(--shadow-lg);
+  width:min(500px,94vw);max-height:88vh;overflow-y:auto;animation:pop .18s ease;
+}
+@keyframes pop{from{opacity:0;transform:scale(.97) translateY(6px)}to{opacity:1;transform:none}}
+.modal-head{display:flex;align-items:center;padding:18px 22px 0}
+.modal-head h2{font-size:17px;font-weight:700}
+.modal-head .icon-btn{margin-left:auto;color:var(--text-2);border-color:var(--border)}
+.modal-body{padding:18px 22px}
+.modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:0 22px 20px}
+/* ---------- Тост ---------- */
+.toast{
+  position:fixed;right:24px;bottom:24px;z-index:80;
+  background:var(--sidebar-bg);color:#e6edf7;border:1px solid rgba(148,163,184,.25);
+  border-radius:12px;padding:12px 18px;font-size:13px;font-weight:600;
+  box-shadow:var(--shadow-lg);display:flex;align-items:center;gap:9px;
+  opacity:0;transform:translateY(12px);pointer-events:none;transition:.25s;
+}
+.toast.show{opacity:1;transform:none}
+.toast .ic{color:var(--accent)}
+/* ---------- Разное ---------- */
+.legend{display:flex;flex-direction:column;gap:9px;font-size:12.5px}
+.legend .row{display:flex;align-items:center;gap:8px}
+.legend .sw{width:10px;height:10px;border-radius:3px;flex:none}
+.legend .val{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
+.about-list{margin:4px 0 0 18px;font-size:13.5px;color:var(--text);display:flex;flex-direction:column;gap:7px}
+.about-list b{color:var(--accent-strong)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:99px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--text-3);border:2px solid transparent;background-clip:content-box}
+</style></head>
+<body>
+
+<!-- ==== Иконки (спрайт) ==== -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></symbol>
+  <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></symbol>
+  <symbol id="i-exchange" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
+  <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></symbol>
+  <symbol id="i-trending" viewBox="0 0 24 24"><path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-3.5-3.5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- ==== Боковое меню ==== -->
+  <aside class="sidebar">
+    <div class="logo">
+      <div class="logo-mark"><svg class="ic" style="width:20px;height:20px"><use href="#i-trending"/></svg></div>
+      <div>
+        <div class="logo-name">ФинРост</div>
+        <div class="logo-sub">учёт инвестиций · концепт</div>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav">
+      <button class="nav-item active" data-section="overview"><svg class="ic"><use href="#i-dashboard"/></svg>Обзор</button>
+      <button class="nav-item" data-section="accounts"><svg class="ic"><use href="#i-wallet"/></svg>Счета</button>
+      <button class="nav-item" data-section="assets"><svg class="ic"><use href="#i-pie"/></svg>Активы</button>
+      <button class="nav-item" data-section="transactions"><svg class="ic"><use href="#i-exchange"/></svg>Транзакции</button>
+      <button class="nav-item" data-section="cuts"><svg class="ic"><use href="#i-scissors"/></svg>Срезы</button>
+      <button class="nav-item" data-section="analysis"><svg class="ic"><use href="#i-trending"/></svg>Анализ</button>
+      <button class="nav-item" data-section="settings"><svg class="ic"><use href="#i-settings"/></svg>Настройки</button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="api-status"><span class="dot"></span> MOEX · ЦБ РФ — онлайн</div>
+      <div class="theme-row">
+        <span>Тёмная тема</span>
+        <button class="icon-btn" id="themeToggle" title="Переключить тему">
+          <svg class="ic" id="themeIcon"><use href="#i-moon"/></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==== Главная область ==== -->
+  <div class="main">
+    <header class="topbar">
+      <div class="account-pick">
+        <label for="accountSel">Счёт</label>
+        <select class="select" id="accountSel">
+          <option>Все счета</option>
+          <option>Т-Инвестиции · брокерский</option>
+          <option>ВТБ · брокерский</option>
+          <option>Быбито · крипто</option>
+          <option>Сбер · вклад</option>
+        </select>
+      </div>
+      <div class="topbar-spacer"></div>
+      <span class="updated-hint" id="updatedHint">цены обновлены 2 мин назад</span>
+      <div class="portfolio-chip">
+        <small>Портфель</small> 1 284 530 ₽ <span class="up">+2,4%</span>
+      </div>
+      <button class="btn btn-ghost" id="aboutBtn"><svg class="ic"><use href="#i-info"/></svg>О концепте</button>
+      <button class="btn btn-primary" id="refreshBtn"><svg class="ic"><use href="#i-refresh"/></svg>Обновить цены</button>
+    </header>
+
+    <main class="content">      <!-- ================= ОБЗОР ================= -->
+      <section class="section active" id="sec-overview">
+        <div class="page-head">
+          <div>
+            <h1>Обзор</h1>
+            <div class="subtitle">Короткая сводка: сколько стоит портфель, сколько принесли доходы и что требует внимания</div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <span class="kpi-label">Стоимость портфеля</span>
+            <span class="kpi-value">1 284 530 ₽</span>
+            <span class="kpi-delta up">▲ +30 120 ₽ (+2,4%) за месяц</span>
+            <svg class="spark" width="86" height="30" viewBox="0 0 86 30"><polyline points="0,24 12,20 24,22 36,15 48,17 60,10 72,12 86,4" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round"/></svg>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Прибыль / убыток</span>
+            <span class="kpi-value up">+87 240 ₽</span>
+            <span class="kpi-delta muted">+7,3% к сумме вложений</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Купоны и дивиденды · декабрь</span>
+            <span class="kpi-value">18 400 ₽</span>
+            <span class="kpi-delta muted">4 выплаты · лучшая — LKOH</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Свободные средства</span>
+            <span class="kpi-value">96 300 ₽</span>
+            <span class="kpi-delta down">▼ −12 400 ₽ за месяц</span>
+          </div>
+        </div>
+
+        <div class="grid-3-1">
+          <div class="card">
+            <div class="card-head">
+              <h3>Динамика портфеля</h3>
+              <span class="hint">последние 12 месяцев</span>
+              <div class="actions">
+                <div class="seg" data-group="range">
+                  <button class="active" data-demo>Год</button>
+                  <button data-demo>Полгода</button>
+                  <button data-demo>Все</button>
+                </div>
+              </div>
+            </div>
+            <div class="card-body">
+              <svg viewBox="0 0 720 260" width="100%" height="260" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#10b981" stop-opacity=".28"/>
+                    <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <g stroke="var(--border)" stroke-dasharray="4 5">
+                  <line x1="0" y1="65" x2="720" y2="65"/><line x1="0" y1="130" x2="720" y2="130"/><line x1="0" y1="195" x2="720" y2="195"/>
+                </g>
+                <path d="M0,200 L60,190 L120,196 L180,170 L240,175 L300,150 L360,158 L420,130 L480,138 L540,110 L600,96 L660,104 L720,70 L720,260 L0,260 Z" fill="url(#areaGrad)"/>
+                <polyline points="0,200 60,190 120,196 180,170 240,175 300,150 360,158 420,130 480,138 540,110 600,96 660,104 720,70" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="720" cy="70" r="4.5" fill="#10b981" stroke="#fff" stroke-width="2"/>
+                <g font-size="11" fill="var(--text-2)">
+                  <text x="4" y="252">янв</text><text x="180" y="252">апр</text><text x="360" y="252">июль</text><text x="540" y="252">окт</text><text x="688" y="252">дек</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Структура портфеля</h3></div>
+            <div class="card-body" style="display:flex;flex-direction:column;gap:16px;align-items:center">
+              <svg width="170" height="170" viewBox="0 0 180 180">
+                <g transform="rotate(-90 90 90)">
+                  <circle cx="90" cy="90" r="70" fill="none" stroke="#10b981" stroke-width="20" stroke-dasharray="202.3 237.5" stroke-dashoffset="0"/>
+                  <circle cx="90" cy="90" r="70" fill="none" stroke="#3b82f6" stroke-width="20" stroke-dasharray="131.9 307.9" stroke-dashoffset="-202.3"/>
+                  <circle cx="90" cy="90" r="70" fill="none" stroke="#8b5cf6" stroke-width="20" stroke-dasharray="44 395.8" stroke-dashoffset="-334.2"/>
+                  <circle cx="90" cy="90" r="70" fill="none" stroke="#f59e0b" stroke-width="20" stroke-dasharray="39.6 400.2" stroke-dashoffset="-378.2"/>
+                  <circle cx="90" cy="90" r="70" fill="none" stroke="#94a3b8" stroke-width="20" stroke-dasharray="22 417.8" stroke-dashoffset="-417.8"/>
+                </g>
+                <text x="90" y="86" text-anchor="middle" font-size="13" fill="var(--text-2)">в акциях</text>
+                <text x="90" y="106" text-anchor="middle" font-size="19" font-weight="700" fill="var(--text)">46%</text>
+              </svg>
+              <div class="legend" style="width:100%">
+                <div class="row"><span class="sw" style="background:#10b981"></span>Акции<span class="val">590 800 ₽</span></div>
+                <div class="row"><span class="sw" style="background:#3b82f6"></span>Облигации<span class="val">385 400 ₽</span></div>
+                <div class="row"><span class="sw" style="background:#8b5cf6"></span>Фонды<span class="val">128 500 ₽</span></div>
+                <div class="row"><span class="sw" style="background:#f59e0b"></span>Крипто<span class="val">115 600 ₽</span></div>
+                <div class="row"><span class="sw" style="background:#94a3b8"></span>Наличные<span class="val">64 200 ₽</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-head">
+            <svg class="ic" style="color:var(--warning)"><use href="#i-alert"/></svg>
+            <h3>Требует внимания</h3>
+          </div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:10px;font-size:13.5px">
+            <div style="display:flex;gap:10px;align-items:center">
+              <span class="badge badge-amber">Просадка</span>
+              GAZP: −21,2% от средней цены — превышен лимит 20% (настройки → Основные)
+            </div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <span class="badge badge-blue">Купон</span>
+              Через 5 дней — купон ОФЗ 26212 на 2 331 ₽
+            </div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <span class="badge badge-gray">Цены</span>
+              По 3 бумагам цены не обновлялись более недели — проверьте тикеры в реестре
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= СЧЕТА ================= -->
+      <section class="section" id="sec-accounts">
+        <div class="page-head">
+          <div>
+            <h1>Счета</h1>
+            <div class="subtitle">Депозитные и брокерские счета, балансы, пополнения</div>
+          </div>
+          <div class="actions">
+            <button class="btn btn-ghost btn-danger" data-demo>Удалить</button>
+            <button class="btn btn-ghost" data-demo>Пополнить</button>
+            <button class="btn btn-ghost" data-demo>Списать</button>
+            <button class="btn btn-primary" data-demo><svg class="ic"><use href="#i-plus"/></svg>Добавить счёт</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="tbl-wrap" style="max-height:none">
+            <table class="tbl" id="accountsTbl">
+              <thead>
+                <tr>
+                  <th>Название</th><th>Номер счёта</th><th>Тип</th>
+                  <th class="num">На счету</th><th>Валюта</th>
+                  <th style="text-align:center">Активен</th><th style="width:44px"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-selectable>
+                  <td><span class="strong">Т-Инвестиции</span><span class="sub">брокерский счёт</span></td>
+                  <td class="muted">224-8811742</td>
+                  <td><span class="badge badge-blue">Брокерский</span></td>
+                  <td class="num strong">96 300,00</td><td>RUB</td>
+                  <td style="text-align:center"><label class="switch"><input type="checkbox" checked data-demo><span class="slider"></span></label></td>
+                  <td><button class="icon-btn" style="border-color:var(--border);color:var(--text-2)" data-demo><svg class="ic ic-sm"><use href="#i-more"/></svg></button></td>
+                </tr>
+                <tr data-selectable>
+                  <td><span class="strong">ВТБ</span><span class="sub">брокерский счёт</span></td>
+                  <td class="muted">402-й ... 1187</td>
+                  <td><span class="badge badge-blue">Брокерский</span></td>
+                  <td class="num strong">42 150,50</td><td>RUB</td>
+                  <td style="text-align:center"><label class="switch"><input type="checkbox" checked data-demo><span class="slider"></span></label></td>
+                  <td><button class="icon-btn" style="border-color:var(--border);color:var(--text-2)" data-demo><svg class="ic ic-sm"><use href="#i-more"/></svg></button></td>
+                </tr>
+                <tr data-selectable>
+                  <td><span class="strong">Сбер · Вклад «СберВклад»</span><span class="sub">8,5% годовых до 06.2027</span></td>
+                  <td class="muted">4230 · ... · 1042</td>
+                  <td><span class="badge badge-green">Депозит</span></td>
+                  <td class="num strong">500 000,00</td><td>RUB</td>
+                  <td style="text-align:center"><label class="switch"><input type="checkbox" checked data-demo><span class="slider"></span></label></td>
+                  <td><button class="icon-btn" style="border-color:var(--border);color:var(--text-2)" data-demo><svg class="ic ic-sm"><use href="#i-more"/></svg></button></td>
+                </tr>
+                <tr data-selectable>
+                  <td><span class="strong">Быбито</span><span class="sub">спотовый кошелёк</span></td>
+                  <td class="muted">BTC / USDT</td>
+                  <td><span class="badge badge-amber">Крипто</span></td>
+                  <td class="num strong">0,0042 BTC</td><td>BTC</td>
+                  <td style="text-align:center"><label class="switch"><input type="checkbox" checked data-demo><span class="slider"></span></label></td>
+                  <td><button class="icon-btn" style="border-color:var(--border);color:var(--text-2)" data-demo><svg class="ic ic-sm"><use href="#i-more"/></svg></button></td>
+                </tr>
+                <tr data-selectable style="opacity:.65">
+                  <td><span class="strong">Альфа-Инвестиции</span><span class="sub">закрыт 01.09.2026</span></td>
+                  <td class="muted">... 7731</td>
+                  <td><span class="badge badge-gray">Архив</span></td>
+                  <td class="num strong">0,00</td><td>RUB</td>
+                  <td style="text-align:center"><label class="switch"><input type="checkbox" data-demo><span class="slider"></span></label></td>
+                  <td><button class="icon-btn" style="border-color:var(--border);color:var(--text-2)" data-demo><svg class="ic ic-sm"><use href="#i-more"/></svg></button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="tbl-footer">
+            <span>Итого по активным счетам</span>
+            <span class="spacer"></span>
+            <span class="strong" style="color:var(--text);font-variant-numeric:tabular-nums">638 450,50 ₽ + 0,0042 BTC</span>
+          </div>
+        </div>
+      </section>      <!-- ================= АКТИВЫ ================= -->
+      <section class="section" id="sec-assets">
+        <div class="page-head">
+          <div>
+            <h1>Активы</h1>
+            <div class="subtitle">Позиции по всем счетам · 14 инструментов</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <div class="search">
+              <svg class="ic ic-sm"><use href="#i-search"/></svg>
+              <input id="assetSearch" type="text" placeholder="Поиск: тикер или название…">
+            </div>
+            <div class="chips" id="assetTypeChips">
+              <button class="chip active" data-type="all">Все</button>
+              <button class="chip" data-type="stock">Акции</button>
+              <button class="chip" data-type="bond">Облигации</button>
+              <button class="chip" data-type="fund">Фонды</button>
+              <button class="chip" data-type="crypto">Крипто</button>
+            </div>
+            <span style="flex:1"></span>
+            <button class="btn btn-ghost" data-demo><svg class="ic"><use href="#i-columns"/></svg>Колонки</button>
+            <button class="btn btn-ghost" data-demo><svg class="ic"><use href="#i-calendar"/></svg>Сохранить срез</button>
+            <button class="btn btn-ghost" data-demo>Продать</button>
+            <button class="btn btn-primary" id="buyBtn"><svg class="ic"><use href="#i-plus"/></svg>Купить</button>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl" id="assetsTbl">
+              <thead>
+                <tr>
+                  <th>Бумага</th><th>Тип</th>
+                  <th class="num">% портфеля</th>
+                  <th class="num">Кол-во</th>
+                  <th class="num">Ср. цена</th>
+                  <th class="num">Текущая</th>
+                  <th class="num">Стоимость</th>
+                  <th class="num">Δ к ср. цене</th>
+                  <th class="num">НКД</th>
+                  <th>Обновлено</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="group-row"><td colspan="10">Т-Инвестиции <span class="sum">612 480 ₽</span></td></tr>
+                <tr data-selectable data-type="stock">
+                  <td><span class="strong">SBER</span><span class="sub">Сбербанк, ао</span></td>
+                  <td><span class="badge badge-blue">Акция</span></td>
+                  <td class="num"><div class="pct-cell"><span>4,9%</span><span class="pct-bar"><i style="width:49%"></i></span></div></td>
+                  <td class="num">100</td><td class="num">245,30</td><td class="num">312,45</td>
+                  <td class="num strong">31 245</td><td class="num up">+27,4%</td><td class="num muted">—</td><td class="muted">сегодня, 10:31</td>
+                </tr>
+                <tr data-selectable data-type="stock" class="alert-row">
+                  <td><span class="strong">GAZP</span><span class="sub">Газпром, ао <svg class="ic ic-sm" style="color:var(--warning);vertical-align:-2px"><use href="#i-alert"/></svg></span></td>
+                  <td><span class="badge badge-blue">Акция</span></td>
+                  <td class="num"><div class="pct-cell"><span>3,0%</span><span class="pct-bar"><i style="width:30%"></i></span></div></td>
+                  <td class="num">150</td><td class="num">163,20</td><td class="num">128,60</td>
+                  <td class="num strong">19 290</td><td class="num down">−21,2%</td><td class="num muted">—</td><td class="muted">сегодня, 10:31</td>
+                </tr>
+                <tr data-selectable data-type="stock">
+                  <td><span class="strong">T</span><span class="sub">Т-Технологии</span></td>
+                  <td><span class="badge badge-blue">Акция</span></td>
+                  <td class="num"><div class="pct-cell"><span>9,8%</span><span class="pct-bar"><i style="width:98%"></i></span></div></td>
+                  <td class="num">220</td><td class="num">251,80</td><td class="num">285,30</td>
+                  <td class="num strong">62 766</td><td class="num up">+13,3%</td><td class="num muted">—</td><td class="muted">сегодня, 10:31</td>
+                </tr>
+                <tr data-selectable data-type="stock">
+                  <td><span class="strong">LKOH</span><span class="sub">Лукойл, ао</span></td>
+                  <td><span class="badge badge-blue">Акция</span></td>
+                  <td class="num"><div class="pct-cell"><span>26,5%</span><span class="pct-bar"><i style="width:100%"></i></span></div></td>
+                  <td class="num">25</td><td class="num">6 410,00</td><td class="num">6 780,00</td>
+                  <td class="num strong">169 500</td><td class="num up">+5,8%</td><td class="num muted">—</td><td class="muted">сегодня, 10:31</td>
+                </tr>
+                <tr data-selectable data-type="bond">
+                  <td><span class="strong">ОФЗ 26212</span><span class="sub">26212-RM, пог. 06.10.2028</span></td>
+                  <td><span class="badge badge-green">Облигация</span></td>
+                  <td class="num"><div class="pct-cell"><span>5,4%</span><span class="pct-bar"><i style="width:54%"></i></span></div></td>
+                  <td class="num">40</td><td class="num">845,00</td><td class="num">872,40</td>
+                  <td class="num strong">34 896</td><td class="num up">+3,2%</td><td class="num">312</td><td class="muted">сегодня, 10:31</td>
+                </tr>
+                <tr data-selectable data-type="bond">
+                  <td><span class="strong">ОФЗ 26236</span><span class="sub">26236-RM, пог. 18.05.2028</span></td>
+                  <td><span class="badge badge-green">Облигация</span></td>
+                  <td class="num"><div class="pct-cell"><span>3,5%</span><span class="pct-bar"><i style="width:35%"></i></span></div></td>
+                  <td class="num">30</td><td class="num">760,00</td><td class="num">745,10</td>
+                  <td class="num strong">22 353</td><td class="num down">−2,0%</td><td class="num">298</td><td class="muted">сегодня, 10:31</td>
+                </tr>
+                <tr data-selectable data-type="fund">
+                  <td><span class="strong">TMOS</span><span class="sub">Т-МосБиржа, фонд</span></td>
+                  <td><span class="badge badge-purple">Фонд</span></td>
+                  <td class="num"><div class="pct-cell"><span>5,3%</span><span class="pct-bar"><i style="width:53%"></i></span></div></td>
+                  <td class="num">3 000</td><td class="num">10,62</td><td class="num">11,24</td>
+                  <td class="num strong">33 720</td><td class="num up">+5,8%</td><td class="num muted">—</td><td class="muted">сегодня, 10:31</td>
+                </tr>
+                <tr class="group-row"><td colspan="10">ВТБ <span class="sum">421 300 ₽</span></td></tr>
+                <tr data-selectable data-type="stock">
+                  <td><span class="strong">YDEX</span><span class="sub">Яндекс</span></td>
+                  <td><span class="badge badge-blue">Акция</span></td>
+                  <td class="num"><div class="pct-cell"><span>27,9%</span><span class="pct-bar"><i style="width:100%"></i></span></div></td>
+                  <td class="num">45</td><td class="num">3 640,00</td><td class="num">3 980,00</td>
+                  <td class="num strong">179 100</td><td class="num up">+9,3%</td><td class="num muted">—</td><td class="muted">сегодня, 10:30</td>
+                </tr>
+                <tr data-selectable data-type="stock">
+                  <td><span class="strong">OZON</span><span class="sub">Ozon Holdings</span></td>
+                  <td><span class="badge badge-blue">Акция</span></td>
+                  <td class="num"><div class="pct-cell"><span>14,4%</span><span class="pct-bar"><i style="width:72%"></i></span></div></td>
+                  <td class="num">60</td><td class="num">1 720,00</td><td class="num">1 542,00</td>
+                  <td class="num strong">92 520</td><td class="num down">−10,3%</td><td class="num muted">—</td><td class="muted">сегодня, 10:30</td>
+                </tr>
+                <tr data-selectable data-type="fund">
+                  <td><span class="strong">SBMX</span><span class="sub">Первая — Московская биржа</span></td>
+                  <td><span class="badge badge-purple">Фонд</span></td>
+                  <td class="num"><div class="pct-cell"><span>11,6%</span><span class="pct-bar"><i style="width:58%"></i></span></div></td>
+                  <td class="num">240</td><td class="num">2 010,00</td><td class="num">2 078,00</td>
+                  <td class="num strong">49 872</td><td class="num up">+3,4%</td><td class="num muted">—</td><td class="muted">сегодня, 10:30</td>
+                </tr>
+                <tr data-selectable data-type="bond">
+                  <td><span class="strong">АФД4-2P</span><span class="sub">Альфа-Банк, корпоративная</span></td>
+                  <td><span class="badge badge-green">Облигация</span></td>
+                  <td class="num"><div class="pct-cell"><span>7,8%</span><span class="pct-bar"><i style="width:39%"></i></span></div></td>
+                  <td class="num">20</td><td class="num">998,00</td><td class="num">1 041,50</td>
+                  <td class="num strong">20 830</td><td class="num up">+4,4%</td><td class="num">411</td><td class="muted">25.12.2026</td>
+                </tr>
+                <tr class="group-row"><td colspan="10">Быбито · крипто <span class="sum">115 600 ₽</span></td></tr>
+                <tr data-selectable data-type="crypto">
+                  <td><span class="strong">BTC</span><span class="sub">Bitcoin</span></td>
+                  <td><span class="badge badge-amber">Крипто</span></td>
+                  <td class="num"><div class="pct-cell"><span>18,1%</span><span class="pct-bar"><i style="width:65%"></i></span></div></td>
+                  <td class="num">0,0042</td><td class="num">11 900 000</td><td class="num">13 400 000</td>
+                  <td class="num strong">56 280</td><td class="num up">+12,6%</td><td class="num muted">—</td><td class="muted">сегодня, 10:29</td>
+                </tr>
+                <tr data-selectable data-type="crypto">
+                  <td><span class="strong">ETH</span><span class="sub">Ethereum</span></td>
+                  <td><span class="badge badge-amber">Крипто</span></td>
+                  <td class="num"><div class="pct-cell"><span>9,3%</span><span class="pct-bar"><i style="width:33%"></i></span></div></td>
+                  <td class="num">0,018</td><td class="num">230 000</td><td class="num">264 000</td>
+                  <td class="num strong">59 320</td><td class="num up">+14,8%</td><td class="num muted">—</td><td class="muted">сегодня, 10:29</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="tbl-footer">
+            <svg class="ic ic-sm" style="color:var(--warning)"><use href="#i-alert"/></svg>
+            <span>1 бумага превысила лимит просадки — <b>GAZP −21,2%</b> (лимит 20%)</span>
+            <span class="spacer"></span>
+            <span>Всего: <b class="strong" style="color:var(--text)">1 284 530 ₽</b></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= ТРАНЗАКЦИИ ================= -->
+      <section class="section" id="sec-transactions">
+        <div class="page-head">
+          <div>
+            <h1>Транзакции</h1>
+            <div class="subtitle">Журнал всех операций за выбранный период</div>
+          </div>
+          <div class="actions">
+            <button class="btn btn-ghost" data-demo><svg class="ic"><use href="#i-download"/></svg>Экспорт CSV</button>
+            <button class="btn btn-ghost btn-danger" data-demo>Удалить выбранные</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <select class="select" style="min-width:96px" data-demo><option>2026</option><option>2025</option></select>
+            <select class="select" style="min-width:150px" data-demo><option>Все месяцы</option><option selected>Декабрь</option><option>Ноябрь</option></select>
+            <div class="chips" id="txChips">
+              <button class="chip active" data-type="all">Все</button>
+              <button class="chip" data-type="покупка">Покупки</button>
+              <button class="chip" data-type="продажа">Продажи</button>
+              <button class="chip" data-type="купон">Купоны</button>
+              <button class="chip" data-type="дивиденд">Дивиденды</button>
+              <button class="chip" data-type="пополнение">Пополнения</button>
+              <button class="chip" data-type="списание">Списания</button>
+            </div>
+            <span style="flex:1"></span>
+            <div class="search" style="min-width:190px">
+              <svg class="ic ic-sm"><use href="#i-search"/></svg>
+              <input id="txSearch" type="text" placeholder="Поиск по журналу…">
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl" id="txTbl">
+              <thead>
+                <tr>
+                  <th style="width:36px"></th><th>Дата</th><th>Тип</th><th>Счёт</th>
+                  <th>Бумага</th><th class="num">Сумма</th><th>Примечание</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-selectable data-type="покупка"><td><input type="checkbox" data-demo></td><td class="muted">27.12.2026</td><td><span class="badge badge-blue">Покупка</span></td><td>Т-Инвестиции</td><td class="strong">T · 10 шт</td><td class="num">−2 853,00 ₽</td><td class="muted">заявка №4821</td></tr>
+                <tr data-selectable data-type="купон"><td><input type="checkbox" data-demo></td><td class="muted">26.12.2026</td><td><span class="badge badge-purple">Купон</span></td><td>Т-Инвестиции</td><td class="strong">ОФЗ 26212</td><td class="num up">+2 331,00 ₽</td><td class="muted">купонный доход</td></tr>
+                <tr data-selectable data-type="дивиденд"><td><input type="checkbox" data-demo></td><td class="muted">25.12.2026</td><td><span class="badge badge-purple">Дивиденды</span></td><td>ВТБ</td><td class="strong">SBER</td><td class="num up">+12 565,00 ₽</td><td class="muted">годовые дивиденды</td></tr>
+                <tr data-selectable data-type="пополнение"><td><input type="checkbox" data-demo></td><td class="muted">24.12.2026</td><td><span class="badge badge-green">Пополнение</span></td><td>ВТБ</td><td class="muted">—</td><td class="num up">+50 000,00 ₽</td><td class="muted">перевод с карты</td></tr>
+                <tr data-selectable data-type="продажа"><td><input type="checkbox" data-demo></td><td class="muted">22.12.2026</td><td><span class="badge badge-red">Продажа</span></td><td>Т-Инвестиции</td><td class="strong">GAZP · 50 шт</td><td class="num">+6 430,00 ₽</td><td class="muted">убыток −1 730 ₽</td></tr>
+                <tr data-selectable data-type="покупка"><td><input type="checkbox" data-demo></td><td class="muted">20.12.2026</td><td><span class="badge badge-blue">Покупка</span></td><td>Т-Инвестиции</td><td class="strong">TMOS · 500 шт</td><td class="num">−5 620,00 ₽</td><td class="muted">заявка №4803</td></tr>
+                <tr data-selectable data-type="списание"><td><input type="checkbox" data-demo></td><td class="muted">18.12.2026</td><td><span class="badge badge-red">Списание</span></td><td>Сбер · вклад</td><td class="muted">—</td><td class="num">−15 000,00 ₽</td><td class="muted">комиссия за управление</td></tr>
+                <tr data-selectable data-type="дивиденд"><td><input type="checkbox" data-demo></td><td class="muted">15.12.2026</td><td><span class="badge badge-purple">Дивиденды</span></td><td>ВТБ</td><td class="strong">LKOH</td><td class="num up">+27 440,00 ₽</td><td class="muted">промежуточные дивиденды</td></tr>
+                <tr data-selectable data-type="покупка"><td><input type="checkbox" data-demo></td><td class="muted">12.12.2026</td><td><span class="badge badge-blue">Покупка</span></td><td>Т-Инвестиции</td><td class="strong">ОФЗ 26236 · 10 шт</td><td class="num">−7 451,00 ₽</td><td class="muted">NKD 99,4 ₽</td></tr>
+                <tr data-selectable data-type="пополнение"><td><input type="checkbox" data-demo></td><td class="muted">10.12.2026</td><td><span class="badge badge-green">Пополнение</span></td><td>Т-Инвестиции</td><td class="muted">—</td><td class="num up">+100 000,00 ₽</td><td class="muted"></td></tr>
+                <tr data-selectable data-type="продажа"><td><input type="checkbox" data-demo></td><td class="muted">08.12.2026</td><td><span class="badge badge-red">Продажа</span></td><td>Быбито</td><td class="strong">ETH · 0,01</td><td class="num">+2 640,00 ₽</td><td class="muted">фиксация прибыли</td></tr>
+                <tr data-selectable data-type="купон"><td><input type="checkbox" data-demo></td><td class="muted">05.12.2026</td><td><span class="badge badge-purple">Купон</span></td><td>ВТБ</td><td class="strong">АФД4-2P</td><td class="num up">+1 842,00 ₽</td><td class="muted">30-й купон</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="tbl-footer">
+            <span>Показано 1–12 из 342</span>
+            <span class="spacer"></span>
+            <select class="select" style="min-width:110px;padding:5px 30px 5px 10px" data-demo><option>100 на стр.</option><option>50 на стр.</option></select>
+            <button class="btn btn-ghost btn-sm" data-demo><svg class="ic ic-sm"><use href="#i-chev-l"/></svg>Назад</button>
+            <span style="font-weight:700;color:var(--text)">1 / 4</span>
+            <button class="btn btn-ghost btn-sm" data-demo>Вперёд<svg class="ic ic-sm"><use href="#i-chev-r"/></svg></button>
+          </div>
+        </div>
+      </section>      <!-- ================= СРЕЗЫ ================= -->
+      <section class="section" id="sec-cuts">
+        <div class="page-head">
+          <div>
+            <h1>Срезы</h1>
+            <div class="subtitle">Ежемесячные снимки стоимости портфеля</div>
+          </div>
+          <div class="actions">
+            <button class="btn btn-ghost btn-danger" data-demo>Удалить срез</button>
+            <button class="btn btn-primary" data-demo><svg class="ic"><use href="#i-calendar"/></svg>Сохранить срез</button>
+          </div>
+        </div>
+
+        <div class="split">
+          <div class="card">
+            <div class="card-head"><h3>Снимки</h3><span class="hint">6 шт</span></div>
+            <div class="snap-list" id="snapList">
+              <div class="snap active" data-title="декабрь 2026">
+                <div class="snap-date">1 декабря 2026</div>
+                <div class="snap-row"><span>1 254 410 ₽</span><span class="up">+1,8%</span></div>
+              </div>
+              <div class="snap" data-title="ноябрь 2026">
+                <div class="snap-date">1 ноября 2026</div>
+                <div class="snap-row"><span>1 232 190 ₽</span><span class="up">+3,1%</span></div>
+              </div>
+              <div class="snap" data-title="октябрь 2026">
+                <div class="snap-date">1 октября 2026</div>
+                <div class="snap-row"><span>1 194 870 ₽</span><span class="down">−0,9%</span></div>
+              </div>
+              <div class="snap" data-title="сентябрь 2026">
+                <div class="snap-date">1 сентября 2026</div>
+                <div class="snap-row"><span>1 205 220 ₽</span><span class="up">+2,2%</span></div>
+              </div>
+              <div class="snap" data-title="август 2026">
+                <div class="snap-date">1 августа 2026</div>
+                <div class="snap-row"><span>1 179 610 ₽</span><span class="up">+0,7%</span></div>
+              </div>
+              <div class="snap" data-title="июль 2026">
+                <div class="snap-date">1 июля 2026</div>
+                <div class="snap-row"><span>1 171 900 ₽</span><span class="muted">—</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Детали среза · <span id="snapTitle">декабрь 2026</span></h3>
+              <div class="actions"><button class="btn btn-ghost btn-sm" data-demo><svg class="ic ic-sm"><use href="#i-download"/></svg>CSV</button></div>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl">
+                <thead>
+                  <tr><th>Бумага</th><th>Счёт</th><th class="num">Кол-во</th><th class="num">Цена на срез</th><th class="num">Стоимость</th><th class="num">Доля</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td class="strong">SBER</td><td class="muted">Т-Инвестиции</td><td class="num">100</td><td class="num">298,10</td><td class="num">29 810</td><td class="num muted">2,4%</td></tr>
+                  <tr><td class="strong">GAZP</td><td class="muted">Т-Инвестиции</td><td class="num">200</td><td class="num">131,40</td><td class="num">26 280</td><td class="num muted">2,1%</td></tr>
+                  <tr><td class="strong">T</td><td class="muted">Т-Инвестиции</td><td class="num">220</td><td class="num">276,50</td><td class="num">60 830</td><td class="num muted">4,8%</td></tr>
+                  <tr><td class="strong">LKOH</td><td class="muted">Т-Инвестиции</td><td class="num">25</td><td class="num">6 615,00</td><td class="num">165 375</td><td class="num muted">13,2%</td></tr>
+                  <tr><td class="strong">ОФЗ 26212</td><td class="muted">Т-Инвестиции</td><td class="num">40</td><td class="num">864,20</td><td class="num">34 568</td><td class="num muted">2,8%</td></tr>
+                  <tr><td class="strong">YDEX</td><td class="muted">ВТБ</td><td class="num">45</td><td class="num">3 890,00</td><td class="num">175 050</td><td class="num muted">13,9%</td></tr>
+                  <tr><td class="strong">OZON</td><td class="muted">ВТБ</td><td class="num">60</td><td class="num">1 610,00</td><td class="num">96 600</td><td class="num muted">7,7%</td></tr>
+                  <tr><td class="strong">SBMX</td><td class="muted">ВТБ</td><td class="num">240</td><td class="num">2 041,00</td><td class="num">48 984</td><td class="num muted">3,9%</td></tr>
+                  <tr><td class="strong">BTC</td><td class="muted">Быбито</td><td class="num">0,0042</td><td class="num">12 980 000</td><td class="num">54 516</td><td class="num muted">4,3%</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="tbl-footer">
+              <span>Позиций: 14 · счетов: 3</span><span class="spacer"></span>
+              <span>Итого: <b class="strong" style="color:var(--text)">1 254 410 ₽</b></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= АНАЛИЗ ================= -->
+      <section class="section" id="sec-analysis">
+        <div class="page-head">
+          <div>
+            <h1>Анализ</h1>
+            <div class="subtitle">Динамика, доходы, финансовый результат и эффективность</div>
+          </div>
+          <div class="actions">
+            <div class="seg" id="analysisTabs">
+              <button class="active" data-tab="dyn">Динамика портфеля</button>
+              <button data-tab="inc">Доходы</button>
+              <button data-tab="fin">Финрез</button>
+              <button data-tab="perf">Эффективность</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Динамика -->
+        <div class="sub-section" id="tab-dyn">
+          <div class="card">
+            <div class="card-head">
+              <h3>Стоимость портфеля по месяцам</h3>
+              <span class="hint">с учётом пополнений и izъятых сумм (TWR)</span>
+            </div>
+            <div class="card-body">
+              <svg viewBox="0 0 720 280" width="100%" height="280" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="areaGrad2" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#3b82f6" stop-opacity=".25"/>
+                    <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <g stroke="var(--border)" stroke-dasharray="4 5">
+                  <line x1="0" y1="70" x2="720" y2="70"/><line x1="0" y1="140" x2="720" y2="140"/><line x1="0" y1="210" x2="720" y2="210"/>
+                </g>
+                <path d="M0,215 L65,205 L130,210 L195,185 L260,190 L325,160 L390,168 L455,140 L520,148 L585,118 L650,102 L715,78 L715,280 L0,280 Z" fill="url(#areaGrad2)"/>
+                <polyline points="0,215 65,205 130,210 195,185 260,190 325,160 390,168 455,140 520,148 585,118 650,102 715,78" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <g font-size="11" fill="var(--text-2)">
+                  <text x="4" y="272">янв 26</text><text x="195" y="272">апр</text><text x="390" y="272">июль</text><text x="585" y="272">окт</text><text x="678" y="272">дек</text>
+                </g>
+                <g font-size="11" fill="var(--text-2)">
+                  <text x="722" y="74">1,28 млн</text><text x="722" y="144">1,20 млн</text><text x="722" y="214">1,12 млн</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+          <div class="grid-3-1" style="margin-top:16px">
+            <div class="card">
+              <div class="card-head"><h3>Купоны и дивиденды по месяцам</h3><span class="hint">тыс. ₽</span></div>
+              <div class="card-body">
+                <svg viewBox="0 0 660 240" width="100%" height="240">
+                  <g fill="var(--accent)">
+                    <rect x="24" y="111" width="30" height="99" rx="4"/><rect x="76" y="132" width="30" height="78" rx="4"/>
+                    <rect x="128" y="97" width="30" height="113" rx="4"/><rect x="180" y="146" width="30" height="64" rx="4"/>
+                    <rect x="232" y="82" width="30" height="128" rx="4"/><rect x="284" y="125" width="30" height="85" rx="4"/>
+                    <rect x="336" y="61" width="30" height="149" rx="4"/><rect x="388" y="104" width="30" height="106" rx="4"/>
+                    <rect x="440" y="139" width="30" height="71" rx="4"/><rect x="492" y="89" width="30" height="121" rx="4"/>
+                    <rect x="544" y="118" width="30" height="92" rx="4"/><rect x="596" y="40" width="30" height="170" rx="4" fill="var(--accent-strong)"/>
+                  </g>
+                  <g font-size="11" fill="var(--text-2)" text-anchor="middle">
+                    <text x="39" y="232">Я</text><text x="91" y="232">Ф</text><text x="143" y="232">М</text><text x="195" y="232">А</text>
+                    <text x="247" y="232">М</text><text x="299" y="232">И</text><text x="351" y="232">И</text><text x="403" y="232">Л</text>
+                    <text x="455" y="232">С</text><text x="507" y="232">О</text><text x="559" y="232">Н</text><text x="611" y="232">Д</text>
+                  </g>
+                </svg>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Итоги года</h3></div>
+              <div class="card-body legend">
+                <div class="row">Купоны<span class="val">31 240 ₽</span></div>
+                <div class="row">Дивиденды<span class="val">86 500 ₽</span></div>
+                <div class="row">Курсовая разница<span class="val up">+87 240 ₽</span></div>
+                <div class="row" style="border-top:1px solid var(--border);padding-top:9px;font-weight:700">Всего доходов<span class="val">204 980 ₽</span></div>
+                <div class="row muted" style="font-size:12px">Средняя доходность в месяц: +1,6%</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Доходы -->
+        <div class="sub-section" id="tab-inc" style="display:none">
+          <div class="card">
+            <div class="card-head"><h3>Доходы по месяцам</h3><span class="hint">2026 год</span></div>
+            <div class="tbl-wrap" style="max-height:none">
+              <table class="tbl">
+                <thead><tr><th>Месяц</th><th class="num">Купоны</th><th class="num">Дивиденды</th><th class="num">Прочее</th><th class="num">Итого</th></tr></thead>
+                <tbody>
+                  <tr><td>Январь</td><td class="num">4 120</td><td class="num">—</td><td class="num">—</td><td class="num strong">4 120 ₽</td></tr>
+                  <tr><td>Февраль</td><td class="num">3 890</td><td class="num">—</td><td class="num">—</td><td class="num strong">3 890 ₽</td></tr>
+                  <tr><td>Март</td><td class="num">5 240</td><td class="num">—</td><td class="num">310</td><td class="num strong">5 550 ₽</td></tr>
+                  <tr><td>…</td><td class="num muted">…</td><td class="num muted">…</td><td class="num muted">…</td><td class="num muted">…</td></tr>
+                  <tr><td>Ноябрь</td><td class="num">4 980</td><td class="num">12 300</td><td class="num">—</td><td class="num strong">17 280 ₽</td></tr>
+                  <tr><td>Декабрь</td><td class="num">6 430</td><td class="num">39 905</td><td class="num">—</td><td class="num strong up">46 335 ₽</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Финрез -->
+        <div class="sub-section" id="tab-fin" style="display:none">
+          <div class="card">
+            <div class="card-head"><h3>Финансовый результат</h3><span class="hint">доходы минус расходы по месяцам</span></div>
+            <div class="tbl-wrap" style="max-height:none">
+              <table class="tbl">
+                <thead><tr><th>Месяц</th><th class="num">Доходы</th><th class="num">Расходы</th><th class="num">Финрез</th><th class="num">Накопленно</th></tr></thead>
+                <tbody>
+                  <tr><td>Октябрь</td><td class="num">12 400 ₽</td><td class="num">—</td><td class="num up">+12 400 ₽</td><td class="num">148 200 ₽</td></tr>
+                  <tr><td>Ноябрь</td><td class="num">17 280 ₽</td><td class="num">1 200 ₽</td><td class="num up">+16 080 ₽</td><td class="num">164 280 ₽</td></tr>
+                  <tr><td>Декабрь</td><td class="num">46 335 ₽</td><td class="num">15 000 ₽</td><td class="num up">+31 335 ₽</td><td class="num up strong">195 615 ₽</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Эффективность -->
+        <div class="sub-section" id="tab-perf" style="display:none">
+          <div class="kpi-grid">
+            <div class="kpi">
+              <span class="kpi-label">XIRR · внутренняя доходность</span>
+              <span class="kpi-value up">14,2%</span>
+              <span class="kpi-delta muted">годовых · с учётом всех cash-flow</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">TWR · чистый прирост</span>
+              <span class="kpi-value up">+18,6%</span>
+              <span class="kpi-delta muted">с начала учёта (июль 2026)</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">Максимальная просадка</span>
+              <span class="kpi-value down">−9,3%</span>
+              <span class="kpi-delta muted">апрель 2026, восстановлена за 2 мес.</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">Ключевая ставка ЦБ</span>
+              <span class="kpi-value">16,0%</span>
+              <span class="kpi-delta down">▼ портфель отстаёт на 1,8 п.п.</span>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Портфель vs ключевая ставка</h3><span class="hint">справочно</span></div>
+            <div class="card-body" style="font-size:13px;color:var(--text-2)">
+              Здесь — два графика: накопленная доходность портфеля и безрисковая альтернатива (вклады/фонд денежного рынка).
+              Видно, когда портфель обгоняет «подушку» и когда проседает — это честнее, чем просто «проценты по вкладу».
+            </div>
+          </div>
+        </div>
+      </section>      <!-- ================= НАСТРОЙКИ ================= -->
+      <section class="section" id="sec-settings">
+        <div class="page-head">
+          <div>
+            <h1>Настройки</h1>
+            <div class="subtitle">Параметры приложения, валюты, хранилище и справочник тикеров</div>
+          </div>
+          <div class="actions">
+            <div class="seg" id="settingsTabs">
+              <button class="active" data-tab="general">Основные</button>
+              <button data-tab="currencies">Валюты</button>
+              <button data-tab="storage">Хранилище</button>
+              <button data-tab="tickers">Тикеры</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Основные -->
+        <div class="sub-section" id="stab-general">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head"><h3>Лимит просадки · Акции</h3></div>
+              <div class="card-body form-grid">
+                <div class="field">
+                  <label>В процентах от средней цены</label>
+                  <div class="input-prefix"><span>%</span><input class="input" type="text" value="20" data-demo></div>
+                </div>
+                <div class="field">
+                  <label>В деньгах, ₽</label>
+                  <div class="input-prefix"><span>₽</span><input class="input" type="text" value="" placeholder="не задано" data-demo></div>
+                </div>
+                <div class="full">
+                  <label class="check-row"><input type="checkbox" checked data-demo> Подсвечивать строки, превысившие лимит, в таблице «Активы»</label>
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Лимит просадки · Облигации</h3></div>
+              <div class="card-body form-grid">
+                <div class="field">
+                  <label>В процентах от средней цены</label>
+                  <div class="input-prefix"><span>%</span><input class="input" type="text" value="15" data-demo></div>
+                </div>
+                <div class="field">
+                  <label>Критический номинал, ₽</label>
+                  <div class="input-prefix"><span>₽</span><input class="input" type="text" value="50 000" data-demo></div>
+                </div>
+                <div class="full">
+                  <label class="check-row"><input type="checkbox" data-demo> Сравнение со средней ценой покупки</label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Валюты -->
+        <div class="sub-section" id="stab-currencies" style="display:none">
+          <div class="card">
+            <div class="card-head">
+              <h3>Курсы валют · ЦБ РФ</h3>
+              <span class="hint">обновлено сегодня в 09:15</span>
+              <div class="actions">
+                <button class="btn btn-ghost" data-demo><svg class="ic"><use href="#i-download"/></svg>История курсов</button>
+                <button class="btn btn-primary" data-demo><svg class="ic"><use href="#i-refresh"/></svg>Обновить</button>
+              </div>
+            </div>
+            <div class="card-body form-grid">
+              <div class="field"><label>Доллар США, USD</label><input class="input" type="text" value="94,3218" data-demo></div>
+              <div class="field"><label>Евро, EUR</label><input class="input" type="text" value="101,4507" data-demo></div>
+              <div class="field"><label>Юань, CNY</label><input class="input" type="text" value="13,1045" data-demo></div>
+              <div class="field"><label>Источник</label><input class="input" type="text" value="cbr-xml-daily.ru" data-demo></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Хранилище -->
+        <div class="sub-section" id="stab-storage" style="display:none">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head"><h3>База данных</h3></div>
+              <div class="card-body" style="display:flex;flex-direction:column;gap:12px">
+                <div class="field">
+                  <label>Файл базы</label>
+                  <div style="display:flex;gap:8px">
+                    <input class="input" type="text" value="E:\Investments\investments.db" data-demo>
+                    <button class="btn btn-ghost" data-demo>Обзор…</button>
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px">
+                  <button class="btn btn-soft" data-demo>Сохранить копию…</button>
+                  <button class="btn btn-ghost" data-demo>Открыть папку</button>
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Архивация при закрытии</h3></div>
+              <div class="card-body" style="display:flex;flex-direction:column;gap:12px">
+                <label class="check-row"><input type="checkbox" checked data-demo> Создавать ZIP-архив базы при каждом закрытии</label>
+                <div class="field">
+                  <label>Папка архива</label>
+                  <div style="display:flex;gap:8px">
+                    <input class="input" type="text" value="E:\Investments\archives" data-demo>
+                    <button class="btn btn-ghost" data-demo>Обзор</button>
+                  </div>
+                </div>
+                <div class="field"><label>Хранить архивов, шт</label><input class="input" type="text" value="3" style="max-width:100px" data-demo></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Импорт</h3></div>
+              <div class="card-body" style="display:flex;flex-direction:column;gap:10px">
+                <button class="btn btn-ghost" style="justify-content:flex-start" data-demo><svg class="ic"><use href="#i-download"/></svg>Стоимость активов — CSV</button>
+                <button class="btn btn-ghost" style="justify-content:flex-start" data-demo><svg class="ic"><use href="#i-download"/></svg>Доходы — CSV</button>
+                <button class="btn btn-ghost" style="justify-content:flex-start" data-demo><svg class="ic"><use href="#i-download"/></svg>Заявки QUIK — XLSX</button>
+                <button class="btn btn-ghost" style="justify-content:flex-start" data-demo><svg class="ic"><use href="#i-exchange"/></svg>Сопоставление тикеров</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Цены и обновление</h3></div>
+              <div class="card-body" style="display:flex;flex-direction:column;gap:12px">
+                <label class="check-row"><input type="checkbox" checked data-demo> Обновлять цены автоматически при запуске</label>
+                <label class="check-row"><input type="checkbox" checked data-demo> Обновлять курсы валют с ЦБ РФ</label>
+                <div class="field"><label>Источник котировок</label><input class="input" type="text" value="MOEX ISS" data-demo></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Тикеры -->
+        <div class="sub-section" id="stab-tickers" style="display:none">
+          <div class="card">
+            <div class="toolbar">
+              <div class="search">
+                <svg class="ic ic-sm"><use href="#i-search"/></svg>
+                <input type="text" placeholder="Тикер или название…">
+              </div>
+              <span style="flex:1"></span>
+              <button class="btn btn-ghost" data-demo><svg class="ic"><use href="#i-refresh"/></svg>С биржи</button>
+              <button class="btn btn-ghost" data-demo><svg class="ic"><use href="#i-download"/></svg>Импорт</button>
+              <button class="btn btn-ghost" data-demo><svg class="ic"><use href="#i-download"/></svg>Экспорт</button>
+              <button class="btn btn-primary" data-demo><svg class="ic"><use href="#i-plus"/></svg>Добавить</button>
+            </div>
+            <div class="tbl-wrap" style="max-height:420px">
+              <table class="tbl">
+                <thead><tr><th>Тикер</th><th>Название</th><th>Тип</th><th>Биржа</th><th style="text-align:center">Активен</th><th>Источник</th></tr></thead>
+                <tbody>
+                  <tr><td class="strong">SBER</td><td>Сбербанк, ао</td><td><span class="badge badge-blue">Акция</span></td><td class="muted">MOEX</td><td style="text-align:center"><label class="switch"><input type="checkbox" checked data-demo><span class="slider"></span></label></td><td class="muted">MOEX</td></tr>
+                  <tr><td class="strong">GAZP</td><td>Газпром, ао</td><td><span class="badge badge-blue">Акция</span></td><td class="muted">MOEX</td><td style="text-align:center"><label class="switch"><input type="checkbox" checked data-demo><span class="slider"></span></label></td><td class="muted">MOEX</td></tr>
+                  <tr><td class="strong">ОФЗ 26212</td><td>26212-RM</td><td><span class="badge badge-green">Облигация</span></td><td class="muted">MOEX</td><td style="text-align:center"><label class="switch"><input type="checkbox" checked data-demo><span class="slider"></span></label></td><td class="muted">вручную</td></tr>
+                  <tr><td class="strong">TMOS</td><td>Т-МосБиржа</td><td><span class="badge badge-purple">Фонд</span></td><td class="muted">MOEX</td><td style="text-align:center"><label class="switch"><input type="checkbox" checked data-demo><span class="slider"></span></label></td><td class="muted">MOEX</td></tr>
+                  <tr><td class="strong">BTC</td><td>Bitcoin</td><td><span class="badge badge-amber">Крипто</span></td><td class="muted">Bybit</td><td style="text-align:center"><label class="switch"><input type="checkbox" checked data-demo><span class="slider"></span></label></td><td class="muted">вручную</td></tr>
+                  <tr><td class="strong">SU26207</td><td>сувенирный тикер</td><td><span class="badge badge-gray">—</span></td><td class="muted">—</td><td style="text-align:center"><label class="switch"><input type="checkbox" data-demo><span class="slider"></span></label></td><td class="muted">отключён</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ==== Модалка «Купить» ==== -->
+<div class="modal-backdrop" id="buyModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>Покупка бумаги</h2>
+      <button class="icon-btn" data-close><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body form-grid">
+      <div class="field full">
+        <label>Тикер</label>
+        <input class="input" id="buyTicker" type="text" list="tickers" placeholder="SBER, T, ОФЗ 26212…">
+        <datalist id="tickers"><option>SBER</option><option>GAZP</option><option>T</option><option>LKOH</option><option>ОФЗ 26212</option><option>TMOS</option></datalist>
+      </div>
+      <div class="field full">
+        <label>Счёт</label>
+        <select class="select" style="width:100%"><option>Т-Инвестиции · 96 300,00 ₽</option><option>ВТБ · 42 150,50 ₽</option></select>
+      </div>
+      <div class="field"><label>Цена, ₽</label><input class="input" id="buyPrice" type="text" value="312,45"></div>
+      <div class="field"><label>Количество</label><input class="input" id="buyQty" type="text" value="10"></div>
+      <div class="field full">
+        <label>Итого</label>
+        <div class="input" style="background:var(--surface-2);font-weight:700;font-variant-numeric:tabular-nums" id="buyTotal">3 124,50 ₽</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" data-close>Отмена</button>
+      <button class="btn btn-primary" id="buyConfirm"><svg class="ic"><use href="#i-check"/></svg>Купить</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==== Модалка «О концепте» ==== -->
+<div class="modal-backdrop" id="aboutModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>Что изменено в концепте</h2>
+      <button class="icon-btn" data-close><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <ul class="about-list">
+        <li><b>Обзор</b> — новая стартовая страница: KPI, график, структура портфеля, «требует внимания».</li>
+        <li><b>Кнопки из-под таблиц</b> — переехали наверх, в тулбар; destructive-действия (удаление) отделены и приглушены.</li>
+        <li><b>Действия над строкой</b> — меню «⋯» в каждой строке вместо отдельных кнопок «Редактировать/Активность».</li>
+        <li><b>Таблицы</b> — закреплённая шапка, числа по правому краю (tabular-nums), цветные бейджи типов, мини-бары долей, подсветка просадки.</li>
+        <li><b>Фильтры</b> — чипы и поиск прямо в тулбаре вместо строки комбобоксов.</li>
+        <li><b>Активная страница</b> — понятная подсветка в меню, счёт и «Обновить цены» всегда перед глазами в шапке.</li>
+        <li><b>Тёмная тема</b> — переключатель в меню; все цвета через CSS-переменные.</li>
+        <li><b>Меньше колонок</b> — второстепенные (лот, уровень, дата покупки) скрыты под «Колонки», таблица читается с одного взгляда.</li>
+      </ul>
+      <p style="margin-top:14px;font-size:12.5px;color:var(--text-2)">Статичный демонстрационный макет: данные вымышленные, кнопки часть «для вида» (показываются тосты).</p>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" data-close>Понятно</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><svg class="ic"><use href="#i-check"/></svg><span id="toastText"></span></div><script>
+/* ================= Логика макета ================= */
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+
+/* --- Тосты --- */
+let toastTimer = null;
+function toast(msg){
+  const t = $('#toast');
+  $('#toastText').textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.classList.remove('show'), 2600);
+}
+
+/* --- Навигация --- */
+$$('#nav .nav-item').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    $$('#nav .nav-item').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    $$('.section').forEach(s=>s.classList.remove('active'));
+    $('#sec-'+btn.dataset.section).classList.add('active');
+  });
+});
+
+/* --- Тема --- */
+const themeToggle = $('#themeToggle');
+function applyTheme(theme){
+  document.documentElement.dataset.theme = theme;
+  $('#themeIcon').innerHTML = theme==='dark'
+    ? '<use href="#i-sun"/>' : '<use href="#i-moon"/>';
+  try{ localStorage.setItem('finrost-theme', theme); }catch(e){}
+}
+themeToggle.addEventListener('click', ()=>{
+  applyTheme(document.documentElement.dataset.theme==='dark' ? 'light' : 'dark');
+});
+try{
+  const saved = localStorage.getItem('finrost-theme');
+  if(saved) applyTheme(saved);
+}catch(e){}
+
+/* --- Счёт в шапке --- */
+$('#accountSel').addEventListener('change', e=>{
+  toast('Фильтр по счёту: ' + e.target.value);
+});
+
+/* --- Обновить цены --- */
+$('#refreshBtn').addEventListener('click', function(){
+  const btn = this;
+  btn.classList.add('spinning');
+  btn.disabled = true;
+  setTimeout(()=>{
+    btn.classList.remove('spinning');
+    btn.disabled = false;
+    $('#updatedHint').textContent = 'цены обновлены только что';
+    toast('Цены обновлены с MOEX · 14 инструментов');
+  }, 1200);
+});
+
+/* --- Модалки --- */
+function openModal(id){ $(id).classList.add('open'); }
+function closeModals(){ $$('.modal-backdrop').forEach(m=>m.classList.remove('open')); }
+$('#buyBtn').addEventListener('click', ()=>openModal('#buyModal'));
+$('#aboutBtn').addEventListener('click', ()=>openModal('#aboutModal'));
+$$('[data-close]').forEach(b=>b.addEventListener('click', closeModals));
+$$('.modal-backdrop').forEach(m=>m.addEventListener('click', e=>{ if(e.target===m) closeModals(); }));
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeModals(); });
+
+/* --- Поле «Купить»: итог --- */
+function parseNum(s){ return parseFloat(String(s).replace(/\s/g,'').replace(',','.')) || 0; }
+function fmtNum(n){ return n.toLocaleString('ru-RU',{maximumFractionDigits:2}); }
+function recalcBuy(){
+  const total = parseNum($('#buyPrice').value) * parseNum($('#buyQty').value);
+  $('#buyTotal').textContent = fmtNum(total) + ' ₽';
+}
+$('#buyPrice').addEventListener('input', recalcBuy);
+$('#buyQty').addEventListener('input', recalcBuy);
+$('#buyConfirm').addEventListener('click', ()=>{
+  closeModals();
+  toast('Заявка на покупку отправлена (демо)');
+});
+
+/* --- Сегменты: Анализ --- */
+$$('#analysisTabs button').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    $$('#analysisTabs button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    $$('#sec-analysis .sub-section').forEach(s=>s.style.display='none');
+    $('#tab-'+btn.dataset.tab).style.display='block';
+  });
+});
+
+/* --- Сегменты: Настройки --- */
+$$('#settingsTabs button').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    $$('#settingsTabs button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    $$('#sec-settings .sub-section').forEach(s=>s.style.display='none');
+    $('#stab-'+btn.dataset.tab).style.display='block';
+  });
+});
+
+/* --- Выбор строки в таблицах --- */
+$$('tbody tr[data-selectable]').forEach(tr=>{
+  tr.addEventListener('click', e=>{
+    if(e.target.closest('input,button,label,select')) return;
+    const table = tr.closest('table');
+    const wasSelected = tr.classList.contains('selected');
+    $$('tbody tr', table).forEach(r=>r.classList.remove('selected'));
+    if(!wasSelected) tr.classList.add('selected');
+  });
+});
+
+/* --- Чипы: активы (фильтр по типу + поиск) --- */
+function filterAssets(){
+  const chip = $('#assetTypeChips .chip.active');
+  const type = chip ? chip.dataset.type : 'all';
+  const q = ($('#assetSearch').value||'').trim().toLowerCase();
+  $$('#assetsTbl tbody tr[data-type]').forEach(tr=>{
+    const okType = type==='all' || tr.dataset.type===type;
+    const okText = !q || tr.textContent.toLowerCase().includes(q);
+    tr.style.display = (okType && okText) ? '' : 'none';
+  });
+  $$('#assetsTbl .group-row').forEach(gr=>{
+    let next = gr.nextElementSibling, visible = false;
+    while(next && !next.classList.contains('group-row')){
+      if(next.style.display!=='none') visible = true;
+      next = next.nextElementSibling;
+    }
+    gr.style.display = visible ? '' : 'none';
+  });
+}
+$$('#assetTypeChips .chip').forEach(chip=>{
+  chip.addEventListener('click', ()=>{
+    $$('#assetTypeChips .chip').forEach(c=>c.classList.remove('active'));
+    chip.classList.add('active');
+    filterAssets();
+  });
+});
+$('#assetSearch').addEventListener('input', filterAssets);
+
+/* --- Чипы + поиск: транзакции --- */
+function filterTx(){
+  const chip = $('#txChips .chip.active');
+  const type = chip ? chip.dataset.type : 'all';
+  const q = ($('#txSearch').value||'').trim().toLowerCase();
+  $$('#txTbl tbody tr').forEach(tr=>{
+    const okType = type==='all' || tr.dataset.type===type;
+    const okText = !q || tr.textContent.toLowerCase().includes(q);
+    tr.style.display = (okType && okText) ? '' : 'none';
+  });
+}
+$$('#txChips .chip').forEach(chip=>{
+  chip.addEventListener('click', ()=>{
+    $$('#txChips .chip').forEach(c=>c.classList.remove('active'));
+    chip.classList.add('active');
+    filterTx();
+  });
+});
+$('#txSearch').addEventListener('input', filterTx);
+
+/* --- Срезы: выбор снимка --- */
+$$('#snapList .snap').forEach(snap=>{
+  snap.addEventListener('click', ()=>{
+    $$('#snapList .snap').forEach(s=>s.classList.remove('active'));
+    snap.classList.add('active');
+    $('#snapTitle').textContent = snap.dataset.title;
+  });
+});
+
+/* --- Кнопки-заглушки --- */
+$$('[data-demo]').forEach(el=>{
+  el.addEventListener('click', e=>{
+    if(el.tagName==='INPUT' && el.type==='checkbox'){
+      toast(el.checked ? 'Включено (демо)' : 'Отключено (демо)');
+      return;
+    }
+    if(el.closest('.modal')) return;
+    e.preventDefault();
+    const label = (el.textContent||'').trim() || 'Действие';
+    toast(label + ' — в макете для вида');
+  });
+});
+</script>
+</body>
+</html>

@@ -20,6 +20,7 @@ from database import (
 )
 from api_client import fetch_cbr_exchange_rates, fetch_ticker_static
 from datetime import datetime
+import ui_theme
 
 RATE_HISTORY_CURRENCIES = ('USD', 'EUR', 'CNY')
 
@@ -136,6 +137,9 @@ class SettingsView(tb.Frame):
         self.tickers_tab = TickerRegistryTab(self.notebook)
         self.notebook.add(self.tickers_tab, text="Тикеры")
 
+        # Белые карточки внутри общей серой рабочей области.
+        ui_theme.style_cards(self)
+
 
 class GeneralSettingsTab(tb.Frame):
     """Вкладка «Основные»: лимит просадки + импорт QUIK."""
@@ -161,7 +165,7 @@ class GeneralSettingsTab(tb.Frame):
         dd_frame.columnconfigure(0, weight=1)
         dd_frame.columnconfigure(1, weight=1)
 
-        stock_frame = tb.LabelFrame(dd_frame, text="Лимит просадки — Акции", padx=10, pady=10)
+        stock_frame = ui_theme.CardLabelFrame(dd_frame, text="Лимит просадки — Акции", padx=10, pady=10)
         stock_frame.grid(row=0, column=0, sticky=tk.EW, padx=(0, 5))
 
         tb.Label(
@@ -182,7 +186,7 @@ class GeneralSettingsTab(tb.Frame):
         stock_money_entry.grid(row=2, column=1, sticky=tk.E, padx=5, pady=3)
         _bind_entry_context_menu(stock_money_entry)
 
-        bond_frame = tb.LabelFrame(dd_frame, text="Лимит просадки — Облигации", padx=10, pady=10)
+        bond_frame = ui_theme.CardLabelFrame(dd_frame, text="Лимит просадки — Облигации", padx=10, pady=10)
         bond_frame.grid(row=0, column=1, sticky=tk.EW, padx=(5, 0))
 
         tb.Label(
@@ -215,7 +219,7 @@ class GeneralSettingsTab(tb.Frame):
         ).grid(row=1, column=0, columnspan=2, pady=5)
 
         # ─── Импорт заявок QUIK ───
-        quik_frame = tb.LabelFrame(self, text="Импорт заявок QUIK", padx=10, pady=10)
+        quik_frame = ui_theme.CardLabelFrame(self, text="Импорт заявок QUIK", padx=10, pady=10)
         quik_frame.pack(fill=tk.X, padx=5, pady=5)
 
         tb.Label(
@@ -364,7 +368,7 @@ class CurrenciesSettingsTab(tb.Frame):
     def _create_ui(self):
         """Создание интерфейса вкладки валют."""
         # Рамка со всеми тремя курсами в одну строку
-        rates_frame = tb.LabelFrame(self, text="Курсы валют", padx=10, pady=10)
+        rates_frame = ui_theme.CardLabelFrame(self, text="Курсы валют", padx=10, pady=10)
         rates_frame.pack(fill=tk.X, padx=5, pady=5)
 
         currencies_info = [
@@ -375,7 +379,7 @@ class CurrenciesSettingsTab(tb.Frame):
 
         for col, (label, var, suffix) in enumerate(currencies_info):
             rates_frame.columnconfigure(col, weight=1)
-            col_frame = tb.LabelFrame(rates_frame, text=label, padx=8, pady=8)
+            col_frame = ui_theme.CardLabelFrame(rates_frame, text=label, padx=8, pady=8)
             col_frame.grid(row=0, column=col, padx=8, pady=5, sticky=tk.NSEW)
 
             tb.Label(col_frame, text="Курс:").grid(row=0, column=0, sticky=tk.W, pady=3)
@@ -410,7 +414,7 @@ class CurrenciesSettingsTab(tb.Frame):
 
     def _create_rate_chart(self):
         """Панель «История курсов»: фильтры + линейный график по месяцам."""
-        chart_frame = tb.LabelFrame(self, text="История курсов", padx=10, pady=10)
+        chart_frame = ui_theme.CardLabelFrame(self, text="История курсов", padx=10, pady=10)
         chart_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
 
         filter_frame = tb.Frame(chart_frame)
@@ -481,6 +485,7 @@ class CurrenciesSettingsTab(tb.Frame):
             self.rate_ax.set_title("Нет данных — история начнёт накапливаться после обновления курсов")
             self.rate_ax.set_xticks([])
             self.rate_ax.set_yticks([])
+            ui_theme.style_chart(self.rate_figure, self.rate_ax)
             self.rate_figure.tight_layout()
             self.rate_canvas.draw()
             return
@@ -494,7 +499,13 @@ class CurrenciesSettingsTab(tb.Frame):
                 continue
             xs = [x_index[m] for m, _ in pts]
             ys = [r for _, r in pts]
-            self.rate_ax.plot(xs, ys, marker='o', linewidth=1.8, markersize=4, label=cur)
+            line_color = {
+                'USD': ui_theme.INFO,
+                'EUR': ui_theme.ACCENT_STRONG,
+                'CNY': ui_theme.WARNING,
+            }.get(cur, ui_theme.INFO)
+            self.rate_ax.plot(xs, ys, color=line_color, marker='o',
+                              linewidth=1.8, markersize=4, label=cur)
 
         labels = []
         for m in all_months:
@@ -511,6 +522,7 @@ class CurrenciesSettingsTab(tb.Frame):
             self.rate_ax.set_title(f"Курс {title_currency} — {year_from}–{year_to} г.", fontsize=12)
         if currency == "Все":
             self.rate_ax.legend(fontsize=9)
+        ui_theme.style_chart(self.rate_figure, self.rate_ax)
         self.rate_figure.tight_layout()
         self.rate_canvas.draw()
 
@@ -885,9 +897,14 @@ class StorageSettingsTab(tb.Frame):
             widget = widget.master
 
     def _create_panels(self):
-        # ─── Хранилище (база данных) ───
-        db_frame = tb.LabelFrame(self.scroll_body, text="Хранилище", padx=10, pady=10)
-        db_frame.pack(fill=tk.X, padx=5, pady=5)
+        # ─── Хранилище и архивация: два столбца, как в макете ───
+        top_row = tb.Frame(self.scroll_body)
+        top_row.pack(fill=tk.X, padx=5, pady=5)
+        top_row.columnconfigure(0, weight=1, uniform='storage')
+        top_row.columnconfigure(1, weight=1, uniform='storage')
+
+        db_frame = ui_theme.CardLabelFrame(top_row, text="Хранилище", padx=10, pady=10)
+        db_frame.grid(row=0, column=0, sticky=tk.NSEW, padx=(0, 5))
 
         tb.Label(db_frame, text="Путь к базе данных:").grid(row=0, column=0, sticky=tk.W, padx=5, pady=5)
         self.db_path_var = tk.StringVar(value=get_db_path())
@@ -896,8 +913,8 @@ class StorageSettingsTab(tb.Frame):
         tb.Button(db_frame, text="Сохранить как… (копия)", command=self._backup_db, bootstyle="success").grid(row=1, column=0, columnspan=3, pady=5)
 
         # ─── Архивация ───
-        arch_frame = tb.LabelFrame(self.scroll_body, text="Архивация", padx=10, pady=10)
-        arch_frame.pack(fill=tk.X, padx=5, pady=5)
+        arch_frame = ui_theme.CardLabelFrame(top_row, text="Архивация", padx=10, pady=10)
+        arch_frame.grid(row=0, column=1, sticky=tk.NSEW, padx=(5, 0))
 
         from app_config import get_archive_settings, get_default_archive_folder
         archive_settings = get_archive_settings()
@@ -920,11 +937,11 @@ class StorageSettingsTab(tb.Frame):
         tb.Button(arch_frame, text="Сохранить", command=self._save_archive_settings, bootstyle="success").grid(row=row, column=0, columnspan=3, pady=5)
 
         # ─── Импорт ───
-        import_frame = tb.LabelFrame(self.scroll_body, text="Импорт", padx=10, pady=10)
+        import_frame = ui_theme.CardLabelFrame(self.scroll_body, text="Импорт", padx=10, pady=10)
         import_frame.pack(fill=tk.X, padx=5, pady=5)
 
         # --- Стоимость активов ---
-        asset_frame = tb.LabelFrame(import_frame, text="Стоимость активов", padx=10, pady=10)
+        asset_frame = ui_theme.CardLabelFrame(import_frame, text="Стоимость активов", padx=10, pady=10)
         asset_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=5, pady=5)
 
         row = 0
@@ -951,7 +968,7 @@ class StorageSettingsTab(tb.Frame):
         tb.Button(asset_frame, text="Обзор", command=self._browse_asset_file).grid(row=row, column=2, padx=5, pady=5)
 
         # --- Доходы ---
-        income_frame = tb.LabelFrame(import_frame, text="Доходы", padx=10, pady=10)
+        income_frame = ui_theme.CardLabelFrame(import_frame, text="Доходы", padx=10, pady=10)
         income_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=5, pady=5)
 
         row = 0
@@ -978,7 +995,7 @@ class StorageSettingsTab(tb.Frame):
         tb.Button(income_frame, text="Обзор", command=self._browse_income_file).grid(row=row, column=2, padx=5, pady=5)
 
         # ─── Сопоставление тикеров ───
-        match_frame = tb.LabelFrame(self.scroll_body, text="Сопоставление тикеров", padx=10, pady=10)
+        match_frame = ui_theme.CardLabelFrame(self.scroll_body, text="Сопоставление тикеров", padx=10, pady=10)
         match_frame.pack(fill=tk.X, padx=5, pady=5)
 
         tb.Label(
@@ -1430,11 +1447,11 @@ class TickerRegistryTab(tb.Frame):
         tb.Button(btn_frame, text="Редактировать", command=self._edit_ticker, bootstyle="info").pack(side=tk.LEFT, padx=2)
         tb.Button(btn_frame, text="Удалить", command=self._delete_ticker, bootstyle="danger").pack(side=tk.LEFT, padx=2)
         tb.Button(btn_frame, text="🔄 Обновить с биржи", command=self._sync_from_moex, bootstyle="warning").pack(side=tk.LEFT, padx=2)
-        tb.Button(btn_frame, text="⬆ Импорт", command=self._import_tickers, bootstyle="secondary").pack(side=tk.LEFT, padx=2)
-        tb.Button(btn_frame, text="⬇ Экспорт", command=self._export_tickers, bootstyle="secondary").pack(side=tk.LEFT, padx=2)
+        tb.Button(btn_frame, text="↑ Импорт", command=self._import_tickers, bootstyle="secondary").pack(side=tk.LEFT, padx=2)
+        tb.Button(btn_frame, text="↓ Экспорт", command=self._export_tickers, bootstyle="secondary").pack(side=tk.LEFT, padx=2)
 
         # Таблица
-        table_frame = tb.LabelFrame(self, text="Реестр", padx=5, pady=5)
+        table_frame = ui_theme.CardLabelFrame(self, text="Реестр", padx=5, pady=5)
         table_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
         columns = ('ticker', 'name', 'type', 'lot_size', 'currency', 'off')

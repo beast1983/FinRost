@@ -22,6 +22,7 @@ from api_client import (
 )
 from calendar_utils import create_date_entry
 from table_utils import apply_zebra, reveal_row_colors
+import ui_theme
 
 
 def _fmt_dd(value):
@@ -178,13 +179,17 @@ class AssetsView(tb.Frame):
 
         self.tree.configure(style='Assets.Treeview')
 
-        # Подсветка сравнения текущей цены со средней ценой покупки
-        self.tree.tag_configure('cmp_up', background='#dff0d8')   # выросла — в плюсе
-        self.tree.tag_configure('cmp_down', background='#f2dede')  # упала — в убытке
-        # Кандидат на продажу: жёлтая линия (заливка) + тёмно-красный текст
-        self.tree.tag_configure('drawdown_alert', background='#FFF3B0', foreground='#8B0000')
-        # Заголовок группы (счёт/биржа) — серым, как шапка таблицы
-        self.tree.tag_configure('group_header', background='#d9d9d9', foreground='#333333')
+        # Подсветка сравнения текущей цены со средней ценой покупки.
+        self.tree.tag_configure('cmp_up', background=ui_theme.ACCENT_SOFT,
+                                foreground=ui_theme.ACCENT_STRONG)
+        self.tree.tag_configure('cmp_down', background=ui_theme.DANGER_SOFT,
+                                foreground=ui_theme.DANGER)
+        # Кандидат на продажу: мягкая жёлтая заливка и тёмный текст.
+        self.tree.tag_configure('drawdown_alert', background=ui_theme.WARNING_SOFT,
+                                foreground='#92400e')
+        # Заголовок группы (счёт/биржа) — как шапка таблицы.
+        self.tree.tag_configure('group_header', background=ui_theme.SURFACE_2,
+                                foreground=ui_theme.TEXT_2)
 
         # Скроллбар
         scrollbar = tb.Scrollbar(table_frame, orient=tk.VERTICAL, command=self.tree.yview)
@@ -221,7 +226,7 @@ class AssetsView(tb.Frame):
 
         # Статус бар
         self.status_var = tk.StringVar(value="Готово")
-        status_bar = tb.Label(self, textvariable=self.status_var, relief=tk.SUNKEN, anchor=tk.W)
+        status_bar = tb.Label(self, textvariable=self.status_var, style='Muted.TLabel', anchor=tk.W)
         status_bar.pack(fill=tk.X, side=tk.BOTTOM)
 
         # Привязываем двойной клик
@@ -239,7 +244,7 @@ class AssetsView(tb.Frame):
         # Плавающая подсказка с набираемым текстом (правый верхний угол таблицы)
         self._search_hint = tk.Label(
             table_frame, text="", font=('Arial', 9),
-            bg='#FFF9C4', fg='#333333',
+            bg=ui_theme.WARNING_SOFT, fg=ui_theme.TEXT,
             relief='solid', borderwidth=1, padx=8, pady=2,
         )
         self.search_var.trace_add("write", lambda *_: self._on_search_changed())

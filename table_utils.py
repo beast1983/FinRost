@@ -1,7 +1,9 @@
 """Общие помощники для оформления таблиц (Treeview)."""
 
-ZEBRA_ODD_BG = '#f5f5f5'
-ZEBRA_EVEN_BG = '#ffffff'
+from ui_theme import SURFACE, SURFACE_2
+
+ZEBRA_ODD_BG = SURFACE_2
+ZEBRA_EVEN_BG = SURFACE
 
 # Теги-строки, которые не участвуют в зебре (заголовки групп и т.п.)
 SKIP_TAGS = ('group_header',)

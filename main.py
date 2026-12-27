@@ -11,6 +11,7 @@ from database import get_all_accounts, set_db_path, get_db_path
 from db_schema import init_schema
 from app_config import get_db_path as config_db_path
 from version import APP_NAME_RU, APP_VERSION
+import ui_theme
 from accounts_view import AccountsView
 from assets_view import AssetsView
 from transactions_view import TransactionsView
@@ -23,6 +24,13 @@ if getattr(sys, 'frozen', False):
     _APP_DIR = os.path.dirname(sys.executable)
 else:
     _APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+# Встроенный логотип: зелёно-синий квадрат с графиком роста.
+# PNG в base64, чтобы иконка работала и в собранной версии без внешних файлов.
+_LOGO_IMAGE_DATA = (
+    "iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAC60lEQVR42s3YS2tTQRQH8LswgcZm5n6C+wXcFosSkArqIpuC4Dru3AhSEauIG5cWxdZHasWEFm2evWmaRytJkya2aWOipq2VSuV+ha6jcDwnmofcmzTv3IE/gWzyY86ZmcwIQp1hvDRiO/3wusycDxQx8hTEyDPMNIjhGcwLzEuMHcTQLGYOeOgN5i3wFQfGiZkHHlzAvMO8x7jAPPdcMd2/IxsvjtmEZofh3Jlx5ryniNEpEKNPoFsYvuzGeDE+4AE/mF/PKobR0fGGGNPENYcYfQy9xvCAjAlggjB085ZDNxgur2DCiJpwqMo0KAyXI5hVMJw9Xy1fP3qmEYYvrYHZvqBUVtOgMXzpAyYGxrErNoGWth4w3B8H091HstDNfaYTDPcnwPzKpQh6wXB/EpMCQU8Y7ksTSD8Y7ttEUI8wUmgVrOkMZhuzA9ZUFvMJkwcpuKGJ4b4tAvUGc1wsQr1xXPyFqI8qDPdmCNT9MkmhtYYgGtaNggrDvTsE6k3PSKHYvxLlYLJwqAHaVWG4N4ugHjewJb5dKpEatKfCcG+OQK1jpDD2STjUEoY+JwtHNaB9FYZ78iC0irEkYqX+oFgSyaYxlli+VKYKKPlNheGeLwRqHVNdLYhaTzeFoQamMlVBByoM83xFUBuY8gxVUZsnYqiBpeUsfve7FCnwWYVhnl0CtY6xrKdKM1P9Dn84nmmIKTewFMjVxTD3HoFax5R7hmamFnASRqtnajHMvY+gNjHlnqGZqV3WnWCY+4BA7WPKB6Ulnq3MUCcY5vpOIO19pllM+dSms0kKbnWEYa5DAql3YNr0KntNExitU7sdDHP9AIGut1rHgRSOlE7tfmKGZ5KKQHftbv256gTDXEdgum2XBbr46wHDFn+C4cLVv48QdPEfNGZ4Oq1Ur9L4CjFIDFtU4NTI5f9fQugVYlCYoRtT2i8g9AqhG0ylfPgKQRf/fvSMqkyNBl386a5N19tu7jO0tCurSWP8AUFEKPKR7WzCAAAAAElFTkSuQmCC"
+)
 
 
 def bootstrap_db():
@@ -98,6 +106,7 @@ class InvestmentApp:
     def setup_styles(self):
         """Настройка стилей tb."""
         style = tb.Style()
+        ui_theme.configure_styles(style)
 
         style.configure('Title.TLabel', font=('Arial', 16, 'bold'))
         style.configure('Menu.TLabel', font=('Arial', 12, 'bold'))
@@ -105,21 +114,21 @@ class InvestmentApp:
         # Серая шапка таблиц. Рамку не рисуем (relief=flat) — иначе её дублируют
         # сразу два элемента (border + padding) и линии получаются толстыми.
         style.configure('Treeview.Heading',
-                        background='#e8e8e8',
-                        foreground='black',
+                        background=ui_theme.SURFACE_2,
+                        foreground=ui_theme.TEXT_2,
                         relief='flat',
                         borderwidth=0,
-                        font=('Arial', 10, 'bold'))
-        # Шапка не меняет цвет при наведении — остаётся серой
+                        font=('Segoe UI', 9, 'bold'))
+        # Шапка не меняет цвет при наведении — остаётся спокойной.
         style.map('Treeview.Heading',
-                  background=[('active', '#e8e8e8')],
-                  foreground=[('active', 'black')])
+                  background=[('active', ui_theme.SURFACE_2)],
+                  foreground=[('active', ui_theme.TEXT_2)])
         # Тонкие (1px) линии-разделители в шапке: снизу и между колонками.
         # Вертикальную линию делаем через image-элемент 1×1: штатные сепаратор-
         # элементы Tk всегда горизонтальны вне виджета Separator, а изображение,
         # растянутое по вертикали, даёт ровный 1px-разделитель нужного цвета.
         self._vline_img = tk.PhotoImage(width=1, height=1)
-        self._vline_img.put("{#8b8b8b}", (0, 0))
+        self._vline_img.put("{" + ui_theme.BORDER + "}", (0, 0))
         style.element_create('Heading.vline', 'image', self._vline_img)
         style.layout('Treeview.Heading', [
             ('Treeheading.cell', {'sticky': 'nswe'}),
@@ -137,64 +146,97 @@ class InvestmentApp:
             ('Heading.vline', {'side': 'right', 'sticky': 'ns'}),
         ])
 
-        # Белое тело таблиц
+        # Светлое тело таблиц с мягкой сеткой.
         style.configure('Treeview',
-                        background='white',
-                        fieldbackground='white',
-                        foreground='black',
-                        bordercolor='#cccccc',
-                        rowheight=22)
+                        background=ui_theme.SURFACE,
+                        fieldbackground=ui_theme.SURFACE,
+                        foreground=ui_theme.TEXT,
+                        bordercolor=ui_theme.BORDER,
+                        rowheight=26, font=ui_theme.FONT)
 
     def create_layout(self):
         """Создание макета окна."""
-        main_frame = tb.Frame(self.root)
+        main_frame = tb.Frame(self.root, style='App.TFrame')
         main_frame.pack(fill=tk.BOTH, expand=True)
 
-        # Левое меню — тёмное
-        left_menu = tb.Frame(main_frame, width=220, padding=10, bootstyle="dark")
-        left_menu.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 10))
+        # Тёмное боковое меню с логотипом и всеми существующими разделами.
+        left_menu = tb.Frame(main_frame, width=236, padding=18, style='Sidebar.TFrame')
+        left_menu.pack(side=tk.LEFT, fill=tk.BOTH)
 
-        # Заголовок — светлый текст на тёмном фоне
-        title_label = tb.Label(left_menu, text=APP_NAME_RU,
-                                bootstyle="inverse-dark",
-                                font=('Arial', 16, 'bold'))
-        title_label.pack(pady=(0, 15))
+        logo_frame = tb.Frame(left_menu, style='Sidebar.TFrame')
+        logo_frame.pack(fill=tk.X, pady=(0, 24))
 
-        # Выбор счёта
-        account_label = tb.Label(left_menu, text="Счёт:",
-                                  bootstyle="inverse-dark",
-                                  font=('Arial', 12, 'bold'))
-        account_label.pack(anchor=tk.W, pady=(5, 2))
+        self.logo_image = tk.PhotoImage(data=_LOGO_IMAGE_DATA)
+        logo_icon = tb.Label(logo_frame, image=self.logo_image, style='Sidebar.TLabel')
+        logo_icon.pack(side=tk.LEFT, padx=(0, 10))
 
-        self.account_combo_var = tk.StringVar(value="Все")
-        self.account_combo = tb.Combobox(left_menu, textvariable=self.account_combo_var,
-                                          state="readonly", width=25,
-                                          bootstyle="dark")
-        self.account_combo.pack(fill=tk.X, pady=(0, 10))
-        self.account_combo.bind('<<ComboboxSelected>>', self._on_account_change)
-        self._update_account_combo()
+        logo_text = tb.Frame(logo_frame, style='Sidebar.TFrame')
+        logo_text.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        # Кнопки меню
+        title_label = tb.Label(logo_text, text=APP_NAME_RU, style='SidebarTitle.TLabel')
+        title_label.pack(anchor=tk.W)
+
+        subtitle_label = tb.Label(logo_text, text="учёт инвестиций",
+                                   style='SidebarSubtitle.TLabel')
+        subtitle_label.pack(anchor=tk.W, pady=(2, 0))
+
+        section_label = tb.Label(left_menu, text="РАЗДЕЛЫ", style='SidebarSection.TLabel')
+        section_label.pack(anchor=tk.W, pady=(0, 8))
+
         self.menu_buttons = []
         menu_items = [
-            ("Депозитные счета", self.show_accounts),
+            ("Счета", self.show_accounts),
             ("Активы", self.show_assets),
-            ("Все транзакции", self.show_transactions),
+            ("Транзакции", self.show_transactions),
             ("Срезы", self.show_cuts),
             ("Анализ", self.show_analysis),
             ("Настройки", self.show_settings),
         ]
+        self.menu_titles = [text for text, _ in menu_items]
 
+        self.menu_indicators = []
         for text, command in menu_items:
-            btn = tb.Button(left_menu, text=text, command=command, bootstyle="secondary")
-            btn.pack(fill=tk.X, pady=5)
+            row = tb.Frame(left_menu, style='Sidebar.TFrame')
+            row.pack(fill=tk.X, pady=2)
+            indicator = tk.Frame(row, width=3, bg=ui_theme.SIDEBAR)
+            indicator.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 8))
+            btn = tb.Button(row, text=text, command=command, style='Nav.TButton')
+            btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
             self.menu_buttons.append(btn)
+            self.menu_indicators.append(indicator)
 
-        # Правая часть (контент) — светлый фон от темы cosmo
-        self.content_frame = tb.Frame(main_frame)
-        self.content_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        # Правая часть: верхняя панель и рабочая область.
+        main_area = tb.Frame(main_frame, style='App.TFrame')
+        main_area.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # Показываем счета по умолчанию
+        topbar = tb.Frame(main_area, height=64, style='Topbar.TFrame')
+        topbar.pack(fill=tk.X)
+        topbar.pack_propagate(False)
+        topbar.rowconfigure(0, weight=1)
+        topbar.columnconfigure(0, weight=1)
+
+        self.page_title_var = tk.StringVar(value="Счета")
+        page_title = tb.Label(topbar, textvariable=self.page_title_var,
+                              style='PageTitle.TLabel')
+        page_title.grid(row=0, column=0, sticky='w', padx=24)
+
+        account_frame = tb.Frame(topbar, style='Topbar.TFrame')
+        account_frame.grid(row=0, column=1, sticky='e', padx=20)
+        tb.Label(account_frame, text="Счёт", style='TopbarMuted.TLabel').pack(
+            side=tk.LEFT, padx=(0, 8)
+        )
+
+        self.account_combo_var = tk.StringVar(value="Все")
+        self.account_combo = tb.Combobox(account_frame, textvariable=self.account_combo_var,
+                                          state="readonly", width=24)
+        self.account_combo.pack(side=tk.LEFT)
+        self.account_combo.bind('<<ComboboxSelected>>', self._on_account_change)
+        self._update_account_combo()
+
+        self.content_frame = tb.Frame(main_area, style='App.TFrame', padding=18)
+        self.content_frame.pack(fill=tk.BOTH, expand=True)
+
+        # Показываем счета по умолчанию.
         self.show_accounts()
 
     def _update_account_combo(self):
@@ -261,7 +303,7 @@ class InvestmentApp:
                 setattr(self, name, None)
 
     def show_accounts(self):
-        """Показать вкладку депозитных счетов."""
+        """Показать вкладку счетов."""
         self.clear_content()
         self.accounts_view = AccountsView(self.content_frame, controller=self)
         self.accounts_view.pack(fill=tk.BOTH, expand=True)
@@ -279,7 +321,7 @@ class InvestmentApp:
         self.update_menu_highlight(1)
 
     def show_transactions(self):
-        """Показать вкладку всех транзакций."""
+        """Показать вкладку транзакций."""
         self.clear_content()
         self.transactions_view = TransactionsView(self.content_frame, controller=self)
         self.transactions_view.pack(fill=tk.BOTH, expand=True)
@@ -307,12 +349,16 @@ class InvestmentApp:
         self.update_menu_highlight(5)
 
     def update_menu_highlight(self, active_index):
-        """Подсветка активной кнопки меню."""
+        """Подсветка активного раздела и название в верхней панели."""
         for i, btn in enumerate(self.menu_buttons):
             if i == active_index:
-                btn.config(bootstyle="primary")
+                btn.config(style='NavActive.TButton')
+                self.menu_indicators[i].configure(bg=ui_theme.ACCENT)
             else:
-                btn.config(bootstyle="secondary")
+                btn.config(style='Nav.TButton')
+                self.menu_indicators[i].configure(bg=ui_theme.SIDEBAR)
+        if hasattr(self, 'page_title_var') and active_index < len(self.menu_titles):
+            self.page_title_var.set(self.menu_titles[active_index])
 
     def relaunch_app(self):
         """Перезапустить приложение."""
