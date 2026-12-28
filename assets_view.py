@@ -8,9 +8,16 @@
 
 Отличия от tk-версии:
 - таблица — QTableView + ui_kit.TableModel: 14 колонок, цветные строки
-  (рост/падение, кандидат на продажу) через row_colors, заголовки групп
-  брокеров — строки модели kind='group' (зебра их не трогает: свой
-  BackgroundRole перекрывает alternate-background-color);
+  (рост/падение, кандидат на продажу) через row_colors; заголовки групп
+  брокеров — строки модели kind='group': их рисует _GroupRowDelegate
+  одной полосой на всю ширину таблицы (у QTableView нет объединения
+  ячеек — setSpan есть только у QTableWidget): имя счёта слева,
+  «Итого» (активы + кэш счёта, по числу group_total из модели) прижато к
+  правому краю видимой области (при прокрутке не теряется), текст
+  полужирный, фон BG темы (темнее фона строк в обеих темах); колонки
+  «Стоимость», «НКД, ₽», «Лот», «Дата обновления», «Дата покупки»
+  расширяются по содержимому, чтобы числа, лоты и даты не обрезались;
+  групповые строки не участвуют в сортировке и остаются наверху групп;
 - сортировка кликом по заголовку — по СЫРЫМ значениям (не по отформатированной
   строке) и внутри групп: заголовки брокеров остаются наверху своих групп,
   потому что % портфеля и «Итого» считаются по счёту;
@@ -28,7 +35,11 @@
 - диалоги — QDialog-классы (_BuyAssetDialog и др.); автоподсказки тикера —
   QCompleter (поиск по реестру с debounce 250 мс, как в tk);
 - запятая в числовых полях вводится как точка (_NumEdit);
-- кнопки разнесены в два ряда (в одной не помещаются на ширине окна);
+- кнопки операций — в один ряд двумя группами: сначала действия над
+  активом, за ними (через визуальный отступ) операции над таблицей
+  (при нехватке ширины вторая группа переносится целиком на следующую
+  строку); «Изменить»/«Удалить» неактивны, пока не выделена строка
+  актива; чекбокс сравнения со средней ценой — в строке статуса справа;
 - дубликат тикера при покупке: «Да» переключает форму в режим докупки
   (в tk-версии после переключения некорректно падало в добавление нового
   актива — исправлено; «Нет» создаёт дубликат, «Отмена» закрывает диалог).
@@ -38,13 +49,15 @@ import webbrowser
 from datetime import datetime
 from urllib.parse import quote
 
-from PySide6.QtCore import (QEvent, Qt, QTimer, QThread, Signal,
+from PySide6.QtCore import (QEvent, QRect, QSize, Qt, QTimer, QThread, Signal,
                             QStringListModel)
+from PySide6.QtGui import QColor, QFontMetrics, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox,
                                QApplication, QCheckBox, QComboBox, QCompleter,
                                QDialog, QDialogButtonBox, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMenu,
-                               QMessageBox, QPlainTextEdit, QTextEdit,
+                               QMessageBox, QPlainTextEdit, QStyle,
+                               QStyledItemDelegate, QTextEdit,
                                QVBoxLayout, QWidget)
 
 import ui_kit
@@ -65,8 +78,21 @@ _TYPE_ORDER = {"etf": 0, "акция": 1, "облигация": 2}
 # Типы, которые допускает реестр тикеров (asset_type в ticker_names)
 _TYPE_UI_MAP = {'акция': 'акция', 'облигация': 'облигация', 'etf': 'etf'}
 
-# Ширины колонок — как в tk-версии (под заголовки Segoe UI 9 bold)
+# Ширины колонок — как в tk-версии (под заголовки Segoe UI 9 bold).
+# Нижняя база: колонки с суммами и датами (_CONTENT_FIT_HEADERS) после
+# пересборки таблицы расширяются по содержимому (см. _fit_content_columns).
 _COLUMN_WIDTHS = [112, 60, 80, 60, 60, 60, 65, 92, 95, 75, 70, 112, 90, 60]
+
+# Колонки, минимальная ширина которых задаётся по содержимому: числа
+# вида «131 914,58», лоты «1 000» и даты «2026-12-27» не должны
+# обрезаться многоточием.
+_CONTENT_FIT_HEADERS = ('Стоимость', 'НКД, ₽', 'Лот', 'Дата обновления',
+                        'Дата покупки')
+
+# Панель операций: единая высота контролов и отступы между группами.
+_TOOLBAR_H = 32      # высота кнопок и дропдауна ряда
+_TOOLBAR_GAP = 24    # визуальный отступ между группами в одном ряду
+_TOOLBAR_VGAP = 8    # вертикальный зазор при переносе второй группы
 
 
 def _fmt_dd(value):
@@ -206,6 +232,81 @@ class _AssetsTableModel(ui_kit.TableModel):
         self.rows = new_rows
 
 
+class _GroupRowDelegate(QStyledItemDelegate):
+    """Отрисовка групповых строк счетов: одна полоса на всю ширину таблицы.
+
+    QTableView не поддерживает объединение ячеек (setSpan есть только у
+    QTableWidget), поэтому «объединённую» строку рисует делегат: каждая
+    видимая ячейка группы проводит полосу целиком — фон BG темы (темнее
+    фона строк и в light, и в dark; при выделении — токен выбора, он же
+    selection-background-color в QSS), имя счёта слева, «Итого» прижато к
+    правому краю ВИДИМОЙ части таблицы (при прокрутке сумма не теряется и
+    не обрезается краем окна), текст полужирный. Сумму делегат форматирует
+    по сырому числу group_total из строки модели (не по ячейкам). Полоса
+    перерисовывается на каждом paint-событии: обновление цен, сортировка
+    и прокрутка не оставляют «залипших» состояний (аналог span'ов).
+    """
+
+    _MARGIN = 8  # отступ текста от края полосы (совпадает с padding QSS)
+    _GAP = 16    # зазор между именем счёта и «Итого»
+
+    def paint(self, painter, option, index):
+        row = index.model().rows[index.row()]
+        if row.get('kind') != 'group':
+            super().paint(painter, option, index)
+            return
+
+        view = option.widget
+        vp_width = view.viewport().width()
+        # Полоса в координатах вьюпорта: от левого края контента (с учётом
+        # прокрутки) на всю ширину — либо ширину контента, либо ширину
+        # видимой области, чем больше (фон не оставляет разрывов).
+        left = -view.horizontalScrollBar().value()
+        width = max(sum(view.columnWidth(c)
+                        for c in range(index.model().columnCount())),
+                    vp_width)
+        rect = QRect(left, option.rect.y(), width, option.rect.height())
+
+        painter.save()
+        painter.setRenderHint(QPainter.TextAntialiasing)
+        if option.state & QStyle.State_Selected:
+            bg = ui_theme_qt.ACCENT_SOFT
+        else:
+            bg = ui_theme_qt.BG
+        painter.fillRect(rect, QColor(bg))
+
+        font = option.font
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor(ui_theme_qt.TEXT_2))
+        fm = QFontMetrics(font)
+
+        # «Итого» прижато к правому краю видимой части: видно целиком
+        # при любой прокрутке, за пределы таблицы не выходит.
+        total = row.get('group_total') or 0.0
+        total_text = f"Итого: {_fmt_rub_int(total)}" if total > 0 else ""
+        tw = fm.horizontalAdvance(total_text) if total_text else 0
+        if total_text:
+            painter.drawText(
+                QRect(vp_width - tw - self._MARGIN, rect.y(), tw,
+                      rect.height()),
+                Qt.AlignVCenter | Qt.AlignRight, total_text)
+
+        # Имя счёта — слева (скроллится с контентом); правая граница
+        # отодвинута от «Итого», чтобы текст не наезжал, а слишком
+        # длинное имя укорачивается многоточием.
+        name_x = left + self._MARGIN
+        right_limit = vp_width - self._MARGIN
+        if total_text:
+            right_limit -= tw + self._GAP
+        avail = right_limit - name_x
+        if avail > 0:
+            name = fm.elidedText(row.get('name') or "", Qt.ElideRight, avail)
+            painter.drawText(QRect(name_x, rect.y(), avail, rect.height()),
+                             Qt.AlignVCenter | Qt.AlignLeft, name)
+        painter.restore()
+
+
 class _TableFrame(QFrame):
     """Рамка вокруг таблицы + плавающая подсказка поиска (tk _search_hint)."""
 
@@ -237,6 +338,91 @@ class _TableFrame(QFrame):
         # Подсказка должна быть поверх таблицы: таблица создаётся позже и
         # закрыла бы её (в tk place() рисовал подсказку поверх).
         self.hint.raise_()
+
+
+def _tool_button(text, variant, slot):
+    """Кнопка панели операций — единая высота _TOOLBAR_H.
+
+    У вариантов без рамки в QSS (primary/success) высота вышла бы на 2px
+    меньше, чем у кнопок с рамкой; фикс выравнивает весь ряд.
+    """
+    btn = ui_kit.make_button(text, variant, slot)
+    btn.setFixedHeight(_TOOLBAR_H)
+    return btn
+
+
+class _TwoGroupBar(QWidget):
+    """Панель из двух групп контролов в один ряд.
+
+    Первая группа прижата к левому краю, вторая идёт сразу за ней через
+    визуальный отступ _TOOLBAR_GAP (правый край ряда остаётся свободным).
+    Если ширины не хватает, вторая группа переносится ЦЕЛИКОМ на следующую
+    строку — внутри групп переноса нет.
+
+    Позиции расставляются вручную (в resizeEvent): у QHBoxLayout с двумя
+    группами минимальная ширина — «группа + группа», окно не смогло бы
+    сузиться и кнопки обрезались бы. minimumSizeHint панели — ширина
+    самой широкой группы, поэтому окно свободно сужается до переноса.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._group_a = QWidget(self)
+        row_a = QHBoxLayout(self._group_a)
+        row_a.setContentsMargins(0, 0, 0, 0)
+        row_a.setSpacing(6)
+        self._group_b = QWidget(self)
+        row_b = QHBoxLayout(self._group_b)
+        row_b.setContentsMargins(0, 0, 0, 0)
+        row_b.setSpacing(6)
+        self._relayout()
+
+    def add_a(self, widget):
+        """Добавить контрол в первую (левую) группу."""
+        self._group_a.layout().addWidget(widget)
+        self._relayout()
+        self.updateGeometry()
+
+    def add_b(self, widget):
+        """Добавить контрол во вторую группу (идёт за первой)."""
+        self._group_b.layout().addWidget(widget)
+        self._relayout()
+        self.updateGeometry()
+
+    def _group_sizes(self):
+        """(ширина, высота) sizeHint каждой группы."""
+        hint_a = self._group_a.sizeHint()
+        hint_b = self._group_b.sizeHint()
+        return hint_a.width(), hint_a.height(), hint_b.width(), hint_b.height()
+
+    def _relayout(self):
+        """Разложить группы: в один ряд либо переносом второй вниз."""
+        wa, ha, wb, hb = self._group_sizes()
+        one_row = wa + _TOOLBAR_GAP + wb <= self.width()
+        if one_row:
+            row_h = max(ha, hb)
+            self._group_a.setGeometry(0, (row_h - ha) // 2, wa, ha)
+            self._group_b.setGeometry(wa + _TOOLBAR_GAP, (row_h - hb) // 2,
+                                      wb, hb)
+            height = row_h
+        else:
+            self._group_a.setGeometry(0, 0, wa, ha)
+            self._group_b.setGeometry(0, ha + _TOOLBAR_VGAP, wb, hb)
+            height = ha + _TOOLBAR_VGAP + hb
+        if self.height() != height:
+            self.setFixedHeight(height)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._relayout()
+
+    def sizeHint(self):
+        wa, _ha, wb, _hb = self._group_sizes()
+        return QSize(wa + _TOOLBAR_GAP + wb, self.height())
+
+    def minimumSizeHint(self):
+        wa, _ha, wb, _hb = self._group_sizes()
+        return QSize(max(wa, wb), self.height())
 
 
 class _PriceFetchWorker(QThread):
@@ -429,7 +615,7 @@ class AssetsView(QWidget):
              'fmt': _fmt_qty},
             {'header': 'Лот', 'key': 'lot_val',
              'display_key': 'lot_display', 'align': 'right'},
-            {'header': 'Средняя цена', 'key': 'avg_price', 'align': 'right',
+            {'header': 'Сред. цена', 'key': 'avg_price', 'align': 'right',
              'fmt': ui_kit.format_number},
             {'header': 'Текущая цена', 'key': 'current_price',
              'display_key': 'price_display', 'align': 'right'},
@@ -449,41 +635,49 @@ class AssetsView(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
-        # Ряд 1 — операции над активами.
-        row1 = QHBoxLayout()
-        row1.setSpacing(6)
-        row1.addWidget(ui_kit.make_button('Купить', 'success', self._buy_asset))
-        row1.addWidget(ui_kit.make_button('Продать', 'warning', self._sell_asset))
-        row1.addWidget(ui_kit.make_button('Купон/Дивиденд', 'primary', self._credit))
-        row1.addWidget(ui_kit.make_button('Изменить', 'info', self._edit_asset))
-        row1.addWidget(ui_kit.make_button('Удалить', 'danger', self._remove_asset))
-        row1.addStretch(1)
-        layout.addLayout(row1)
+        # Панель операций — один ряд из двух групп, разделённых визуальным
+        # отступом: действия над активом, за ними операции над таблицей.
+        # При нехватке ширины вторая группа переносится целиком на
+        # следующую строку (_TwoGroupBar).
+        self.toolbar = _TwoGroupBar()
 
-        # Ряд 2 — обновление цен, срез, сравнение со средней ценой.
-        row2 = QHBoxLayout()
-        row2.setSpacing(6)
-        self._refresh_btn = ui_kit.make_button('Обновить цены', 'info',
-                                               self._refresh_prices)
-        row2.addWidget(self._refresh_btn)
+        # Группа 1 — действия над активом.
+        self.toolbar.add_a(_tool_button('Купить', 'success', self._buy_asset))
+        self.toolbar.add_a(_tool_button('Продать', 'warning', self._sell_asset))
+        self.toolbar.add_a(_tool_button('Купон/Дивиденд', 'success',
+                                        self._credit))
+        self._edit_btn = _tool_button('Изменить', 'secondary',
+                                      self._edit_asset)
+        self._remove_btn = _tool_button('Удалить', 'danger', self._remove_asset)
+        # Активны только при выделенной строке актива (selectionChanged).
+        self._edit_btn.setEnabled(False)
+        self._remove_btn.setEnabled(False)
+        self.toolbar.add_a(self._edit_btn)
+        self.toolbar.add_a(self._remove_btn)
+
+        # Группа 2 — операции над таблицей (идёт за первой через отступ).
+        self._refresh_btn = _tool_button('Обновить цены', 'info',
+                                         self._refresh_prices)
+        self.toolbar.add_b(self._refresh_btn)
         self._refresh_mode_combo = QComboBox()
         self._refresh_mode_combo.addItems(['Все цены', 'Выделенные'])
-        row2.addWidget(self._refresh_mode_combo)
-        row2.addWidget(ui_kit.make_button('Сохранить срез', 'primary',
-                                          self._save_snapshot))
-        row2.addWidget(ui_kit.make_button('Перечитать', 'info', self.refresh))
-        row2.addStretch(1)
-        # Переключатель сравнения текущей цены со средней ценой покупки
-        self._compare_check = QCheckBox(_drawdown_label(get_drawdown_settings()))
-        self._compare_check.setChecked(True)
-        self._compare_check.toggled.connect(lambda _=False: self.refresh())
-        row2.addWidget(self._compare_check)
-        layout.addLayout(row2)
+        self._refresh_mode_combo.setFixedHeight(_TOOLBAR_H)
+        self.toolbar.add_b(self._refresh_mode_combo)
+        self.toolbar.add_b(_tool_button('Сохранить срез', 'info',
+                                        self._save_snapshot))
+        self.toolbar.add_b(_tool_button('Перечитать', 'info', self.refresh))
+        layout.addWidget(self.toolbar)
 
         # Таблица + плавающая подсказка поиска.
         self.model = _AssetsTableModel(self._asset_columns(), [],
                                        row_colors=self._row_colors)
         self.table = ui_kit.make_table(self.model, multi_select=True)
+        # Групповые строки счетов рисует делегат одной полосой на всю
+        # ширину таблицы (у QTableView нет setSpan — это метод QTableWidget).
+        self.table.setItemDelegate(_GroupRowDelegate())
+        # Выделение/снятие выделения включает и выключает «Изменить»/«Удалить».
+        self.table.selectionModel().selectionChanged.connect(
+            self._update_row_actions)
         header = self.table.horizontalHeader()
         header.setStretchLastSection(False)
         for i, width in enumerate(_COLUMN_WIDTHS):
@@ -509,9 +703,18 @@ class AssetsView(QWidget):
         self._search_timer.setInterval(250)
         self._search_timer.timeout.connect(self.refresh)
 
-        # Статус-бар
+        # Статус-бар: слева счётчик активов, справа переключатель сравнения
+        # текущей цены со средней ценой покупки.
+        status_row = QHBoxLayout()
+        status_row.setSpacing(6)
         self.status = ui_kit.MutedLabel('Готово')
-        layout.addWidget(self.status)
+        status_row.addWidget(self.status)
+        status_row.addStretch(1)
+        self._compare_check = QCheckBox(_drawdown_label(get_drawdown_settings()))
+        self._compare_check.setChecked(True)
+        self._compare_check.toggled.connect(lambda _=False: self.refresh())
+        status_row.addWidget(self._compare_check)
+        layout.addLayout(status_row)
 
     def _row_colors(self, row, _index):
         """Цвета строк: заголовки групп, рост/падение, кандидат на продажу."""
@@ -727,12 +930,13 @@ class AssetsView(QWidget):
                 # Итого по портфелю счёта = стоимость активов + кэш на счёте
                 portfolio_total = group_assets_total + balance_rub
 
-                # Заголовок группы (счёт) с итогом по портфелю
-                group_label = (f"── {broker_name} ──" if broker_name != "—"
-                               else "── Не указан ──")
-                if portfolio_total > 0:
-                    group_label += f"   Итого: {_fmt_rub_int(portfolio_total)}"
-                rows.append({'kind': 'group', 'id': None, 'name': group_label})
+                # Групповую строку рисрует _GroupRowDelegate одной полосой:
+                # имя счёта слева, «Итого» (активы + кэш счёта) справа —
+                # сумму делегат форматирует по числу group_total из модели.
+                group_name = broker_name if broker_name != "—" else "Не указан"
+                rows.append({'kind': 'group', 'id': None,
+                             'name': group_name,
+                             'group_total': portfolio_total})
 
                 # Второй проход: % портфеля (доля стоимости в итоге счёта)
                 for r in rendered:
@@ -752,6 +956,35 @@ class AssetsView(QWidget):
         else:
             self._set_status(f"Всего активов: {len(assets)}")
         self.model.set_rows(rows)
+        self._fit_content_columns()
+
+    def _fit_content_columns(self):
+        """Минимальная ширина колонок с суммами и датами — по содержимому.
+
+        Числа вида «131 914,58», лоты «1 000» и даты «2026-12-27» не должны
+        обрезаться многоточием: после пересборки таблицы каждая колонка из
+        _CONTENT_FIT_HEADERS получает ширину самой широкой ячейки (замер
+        шрифтом таблицы) + отступ ячейки. Только расширение: вручную
+        расширенную пользователем колонку не сжимаем, _COLUMN_WIDTHS
+        остаются нижней базой.
+        """
+        if not self.model.rows:
+            return
+        fm = QFontMetrics(self.table.font())
+        header = self.table.horizontalHeader()
+        # 16 px — обязательный горизонтальный padding ячейки (QSS
+        # QTableView::item: 4px 8px); меньший запас обрезал бы текст.
+        pad = 20  # + 4 px запаса на начертание шрифта
+        for col_index, col in enumerate(self.model.columns):
+            if col['header'] not in _CONTENT_FIT_HEADERS:
+                continue
+            need = 0
+            for row_index in range(len(self.model.rows)):
+                text = self.model.data(self.model.index(row_index, col_index))
+                if text:
+                    need = max(need, fm.horizontalAdvance(str(text)))
+            if need + pad > header.sectionSize(col_index):
+                header.resizeSection(col_index, need + pad)
 
     def _render_asset_row(self, asset, rates, price_directions):
         """Посчитать строку отображения одного актива (первый проход refresh)."""
@@ -1026,6 +1259,18 @@ class AssetsView(QWidget):
         menu.exec(self.table.viewport().mapToGlobal(pos))
 
     # -- выбор строк -----------------------------------------------------------------
+
+    def _update_row_actions(self, *_):
+        """Включить «Изменить»/«Удалить», только если среди выделенных строк
+        есть актив (заголовок группы брокера активом не считается)."""
+        has_asset = False
+        for index in self.table.selectionModel().selectedRows():
+            if (0 <= index.row() < len(self.model.rows)
+                    and self.model.rows[index.row()].get('kind') == 'asset'):
+                has_asset = True
+                break
+        self._edit_btn.setEnabled(has_asset)
+        self._remove_btn.setEnabled(has_asset)
 
     def _require_asset(self, warn_text, err_text):
         """Первый выделенный актив как sqlite3.Row; иначе None + сообщение.

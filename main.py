@@ -1,8 +1,13 @@
 """ФинРост — точка входа и главное окно (Qt / PySide6).
 
-Каркас окна — сайдбар с навигацией, топбар со списком счетов, область
+Каркас окна — сайдбар с навигацией и селектором счёта, область
 контента. View перенесены на этапах 2.1–2.5 (Счета, Активы, Транзакции,
 Срезы, Анализ) и этапе 3 (Настройки).
+
+Брендинг живёт только в заголовке окна: setWindowTitle («ФинРост X.Y.Z —
+Учёт инвестиций») + setWindowIcon (логотип из base64); в сайдбаре
+заголовка и логотипа нет. Выбранный счёт хранится в app_config.json
+(selected_account_id) и переживает перезапуск.
 
 Отличия от tkinter-версии:
 - InvestmentApp -> MainWindow(QMainWindow);
@@ -25,11 +30,11 @@ import sys
 import zipfile
 from datetime import datetime
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame,
-                               QHBoxLayout, QLabel, QMainWindow, QPushButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QSettings
+from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame,
+                                QHBoxLayout, QMainWindow, QPushButton,
+                                QVBoxLayout, QWidget)
 
 import app_config
 import ui_kit
@@ -43,7 +48,7 @@ from transactions_view import TransactionsView
 from app_config import get_db_path as config_db_path
 from database import get_all_accounts, get_db_path, set_db_path
 from db_schema import init_schema
-from version import APP_NAME_RU, APP_VERSION
+from version import APP_NAME, APP_NAME_RU, APP_VERSION
 
 if getattr(sys, 'frozen', False):
     _APP_DIR = os.path.dirname(sys.executable)
@@ -110,12 +115,24 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"{APP_NAME_RU} {APP_VERSION}")
-        # Базовый размер для 96 DPI; Qt6 сам масштабирует окно per-monitor.
-        self.resize(1300, 700)
+        self.setWindowTitle(f"{APP_NAME_RU} {APP_VERSION} — Учёт инвестиций")
+        # Брендинг живёт в заголовке окна: иконка (бывший логотип сайдбара)
+        # показывается в заголовке и на панели задач.
+        self.setWindowIcon(QIcon(_logo_pixmap()))
+        # Геометрия окна сохраняется в QSettings при закрытии и
+        # восстанавливается при запуске; при первом запуске (настроек
+        # ещё нет) — базовый размер 1400×800. Qt6 масштабирует окно
+        # per-monitor сам.
+        self._settings = QSettings(APP_NAME, APP_NAME)
+        saved_geometry = self._settings.value('window/geometry')
+        if saved_geometry is not None:
+            self.restoreGeometry(saved_geometry)
+        else:
+            self.resize(1400, 800)
 
-        # Текущий выбранный счёт (0 = все).
-        self.selected_account_id = 0
+        # Текущий выбранный счёт (0 = все); сохранён в app_config.json
+        # и восстанавливается при запуске.
+        self.selected_account_id = app_config.get_selected_account_id()
 
         # Направления изменения цен после ручного обновления.
         # Хранятся в главном окне, чтобы переживать пересоздание вкладок.
@@ -130,7 +147,7 @@ class MainWindow(QMainWindow):
     # -- сборка макета --------------------------------------------------------
 
     def _build_layout(self):
-        """Каркас окна: сайдбар + (топбар + контент), как в tkinter-версии."""
+        """Каркас окна: сайдбар + контент (топбара больше нет)."""
         central = QFrame()
         central.setObjectName('appRoot')
         self.setCentralWidget(central)
@@ -145,7 +162,6 @@ class MainWindow(QMainWindow):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(0)
-        right_layout.addWidget(self._build_topbar())
 
         # Область контента: виджеты разделов добавляются сюда;
         # clear_content() уничтожает их при переключении разделов.
@@ -157,7 +173,11 @@ class MainWindow(QMainWindow):
         root.addWidget(right, 1)
 
     def _build_sidebar(self):
-        """Логотип, заголовок, 6 пунктов меню; «Настройки» прижаты к низу."""
+        """Селектор счёта над меню, 6 пунктов; «Настройки» прижаты к низу.
+
+        Логотип и подпись «ФинРост — учёт инвестиций» убраны: брендинг
+        живёт только в заголовке окна (setWindowTitle + setWindowIcon).
+        """
         sidebar = QFrame()
         sidebar.setObjectName('sidebar')
         sidebar.setFixedWidth(220)
@@ -165,21 +185,13 @@ class MainWindow(QMainWindow):
         side.setContentsMargins(12, 16, 12, 12)
         side.setSpacing(4)
 
-        logo_row = QHBoxLayout()
-        logo_row.setSpacing(10)
-        logo = QLabel()
-        logo.setPixmap(_logo_pixmap())
-        logo_row.addWidget(logo)
-        logo_text = QVBoxLayout()
-        logo_text.setSpacing(2)
-        title = QLabel(APP_NAME_RU)
-        title.setObjectName('sidebarTitle')
-        subtitle = QLabel('учёт инвестиций')
-        subtitle.setObjectName('sidebarSubtitle')
-        logo_text.addWidget(title)
-        logo_text.addWidget(subtitle)
-        logo_row.addLayout(logo_text)
-        side.addLayout(logo_row)
+        # Селектор счёта — на месте бывшего логотипа, над пунктом «Счета»:
+        # мелкая подпись и дропдаун на всю ширину панели (длинные имена
+        # обрезаются многоточием, список — шире комбобокса).
+        side.addWidget(ui_kit.MutedLabel('Счёт', caption=True))
+        self.account_combo = ui_kit.ElidedComboBox()
+        self.account_combo.currentIndexChanged.connect(self._on_account_change)
+        side.addWidget(self.account_combo)
         side.addSpacing(14)
 
         self.menu_titles = ['Счета', 'Активы', 'Транзакции',
@@ -200,26 +212,6 @@ class MainWindow(QMainWindow):
 
         return sidebar
 
-    def _build_topbar(self):
-        """Заголовок раздела + «Счёт:» + комбобокс счетов (userData=id)."""
-        topbar = QFrame()
-        topbar.setObjectName('topbar')
-        top_layout = QHBoxLayout(topbar)
-        top_layout.setContentsMargins(16, 10, 16, 10)
-
-        self.page_title = QLabel(self.menu_titles[0])
-        self.page_title.setObjectName('pageTitle')
-        top_layout.addWidget(self.page_title)
-        top_layout.addStretch(1)
-
-        top_layout.addWidget(ui_kit.MutedLabel('Счёт:'))
-        self.account_combo = QComboBox()
-        self.account_combo.setMinimumWidth(200)
-        self.account_combo.currentIndexChanged.connect(self._on_account_change)
-        top_layout.addWidget(self.account_combo)
-
-        return topbar
-
     # -- счёт в комбобоксе ------------------------------------------------------
 
     def _account_display(self, account):
@@ -237,12 +229,24 @@ class MainWindow(QMainWindow):
                                        int(account['id']))
         index = self.account_combo.findData(current_id)
         self.account_combo.setCurrentIndex(index if index >= 0 else 0)
+        # Попап шире комбобокса: длинные имена видны в списке целиком.
+        view = self.account_combo.view()
+        if view is not None:
+            fm = self.account_combo.fontMetrics()
+            longest = 0
+            for i in range(self.account_combo.count()):
+                longest = max(longest,
+                              fm.horizontalAdvance(self.account_combo.itemText(i)))
+            view.setMinimumWidth(min(longest + 40, 480))
 
     def _on_account_change(self, index):
-        """Смена счёта: id из currentData(), затем refresh живых view."""
+        """Смена счёта: id из currentData(), запись в настройки и refresh
+        живых view."""
         if index < 0:
             return
         self.selected_account_id = int(self.account_combo.currentData() or 0)
+        # Выбор счёта сохраняется между запусками (app_config.json).
+        app_config.set_selected_account_id(self.selected_account_id)
         account_id = self.selected_account_id if self.selected_account_id > 0 else None
 
         # Обновляем активы/транзакции и т.п. если они на экране.
@@ -306,20 +310,21 @@ class MainWindow(QMainWindow):
         self.update_menu_highlight(index)
 
     def update_menu_highlight(self, active_index):
-        """Подсветка активного раздела и название в верхней панели.
+        """Подсветка активного раздела (только пункты меню).
 
         Активный пункт рисует QSS (QPushButton#navBtn:checked) — вручную
         перекрашивать ничего не нужно, достаточно setChecked()
-        (QButtonGroup exclusive снимает Others)."""
+        (QButtonGroup exclusive снимает Others). Заголовка раздела в
+        интерфейсе больше нет: активный пункт меню и так подсвечен."""
         for i, btn in enumerate(self.menu_buttons):
             btn.setChecked(i == active_index)
-        if 0 <= active_index < len(self.menu_titles):
-            self.page_title.setText(self.menu_titles[active_index])
 
     # -- закрытие / перезапуск ----------------------------------------------------
 
     def closeEvent(self, event):
-        """Сохранить путь к БД и сделать архив (аналог on_close в tk)."""
+        """Сохранить геометрию окна, путь к БД и сделать архив
+        (аналог on_close в tk)."""
+        self._settings.setValue('window/geometry', self.saveGeometry())
         from app_config import set_db_path as cfg_set
         cfg_set(get_db_path())
         _do_archive()

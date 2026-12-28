@@ -41,6 +41,21 @@ def set_db_path(path):
     save_config(cfg)
 
 
+def get_selected_account_id():
+    """ID счёта, выбранного в сайдбаре (0 — «Все»)."""
+    try:
+        return int(load_config().get("selected_account_id") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def set_selected_account_id(account_id):
+    """Сохранить выбранный счёт (0 — «Все») — живёт между запусками."""
+    cfg = load_config()
+    cfg["selected_account_id"] = int(account_id or 0)
+    save_config(cfg)
+
+
 def get_default_archive_folder():
     """Получить папку для архивов по умолчанию (Archiv/ рядом с приложением)."""
     return os.path.join(_APP_DIR, "Archiv")

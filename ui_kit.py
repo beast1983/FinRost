@@ -34,10 +34,11 @@ alternate-background-color — уступает. Поэтому зебра то�
 from PySide6.QtCore import (QAbstractTableModel, QDate, QItemSelectionModel,
                             QLocale, QModelIndex, Qt)
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QAbstractItemView, QDateEdit, QDialogButtonBox,
-                               QFrame, QGridLayout, QHBoxLayout, QHeaderView,
-                               QLabel, QLineEdit, QPushButton, QTableView,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit,
+                               QDialogButtonBox, QFrame, QGridLayout,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                               QPushButton, QStyle, QStyleOptionComboBox,
+                               QStylePainter, QTableView, QVBoxLayout, QWidget)
 
 import ui_theme_qt
 
@@ -120,6 +121,37 @@ class MetricLabel(QLabel):
             self.setProperty('metric', variant)
         else:
             self.setObjectName('metric')
+
+
+# ---------------------------------------------------------------------------
+# Комбобокс с многоточием
+# ---------------------------------------------------------------------------
+
+class ElidedComboBox(QComboBox):
+    """QComboBox, обрезающий длинный текущий текст многоточием.
+
+    Обычный комбобокс хочет ширину по самому длинному пункту и распирает
+    layout (например, сайдбар фиксированной ширины). Этот рисует сам:
+    initStyleOption заполняет QStyleOptionComboBox, currentText подменяется
+    на текст с многоточием (по ширине поля SC_ComboBoxEditField), затем
+    стилем рисуются рамка со стрелкой (drawComplexControl) и подпись
+    (drawControl(CE_ComboBoxLabel) — в Qt 6.12 комплексный контрол подпись
+    сам не рисует, её рисует нативный paintEvent QComboBox). Цвета берутся
+    из правил QSS тем (светлая/тёмная). Выпадающий список может быть шире
+    комбобокса — минимальную ширину popup задаёт код, заполняющий список
+    (view().setMinimumWidth).
+    """
+
+    def paintEvent(self, event):
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        field = self.style().subControlRect(QStyle.CC_ComboBox, opt,
+                                            QStyle.SC_ComboBoxEditField, self)
+        opt.currentText = self.fontMetrics().elidedText(
+            self.currentText(), Qt.ElideRight, field.width())
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.CC_ComboBox, opt)
+        painter.drawControl(QStyle.CE_ComboBoxLabel, opt)
 
 
 # ---------------------------------------------------------------------------
