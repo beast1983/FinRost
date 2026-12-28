@@ -1,60 +1,39 @@
-import tkinter as tk
-import ttkbootstrap as tb
-from tkinter import messagebox
-from database import (
-    get_all_accounts, get_account, update_account, delete_account,
-    toggle_account_active, add_account, get_account_balance, change_account_balance,
-    deposit, withdraw, get_all_transactions,
-    get_connection, display_type, get_currencies, get_currency_id
-)
+"""Раздел «Счета» (Qt / PySide6).
+
+Перенос accounts_view.py (tkinter): таблица счетов, кнопки управления,
+диалоги добавления/редактирования (с калькулятором «±» и календарём),
+удаление с подтверждением, переключение активности, пополнение/списание.
+Тексты сообщений и валидация — один в один как в tkinter-версии.
+
+Отличия от tk-версии:
+- таблица — QTableView + ui_kit.TableModel (зебра/выравнивание из темы);
+- контекстные меню «Копировать/Вставить/Вырезать» у полей не переносились —
+  QLineEdit имеет их нативно;
+- запятая в числовых полях не подменяется на точку при вводе, а принимается
+  парсером (_parse_amount) — результат тот же;
+- диалоги модальные через exec(); при ошибке валидации остаются открытыми;
+- удаление счёта с транзакциями/срезами: предварительная проверка зависимых
+  записей (иначе `delete_account` выбрасывает `IntegrityError`, а его коннект
+  удерживает write-блокировку БД до циклического GC — в tk-версии то же
+  исключение утекало из колбэка); показывается сообщение «Не удалось удалить
+  счёт» из существующей ветки False;
+"""
+
+import sqlite3
+from datetime import date
+
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox,
+                               QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QMessageBox, QVBoxLayout, QWidget)
+
+import ui_kit
+from database import (add_account, delete_account, deposit, get_account,
+                      get_all_accounts, get_all_assets, get_connection,
+                      get_currencies, get_currency_id, toggle_account_active,
+                      update_account, withdraw)
 
 _TYPE_DISPLAY_TO_INTERNAL = {'Мос.Биржа': 'stock', 'Крипто биржа': 'crypto'}
-from datetime import datetime
-from calendar_utils import create_date_entry
-from calc_popup import attach_calc_button
-from table_utils import apply_zebra
-
-
-def _bind_entry_context_menu(widget):
-    def do_copy():
-        widget.event_generate('<<Copy>>')
-
-    def do_paste(event=None):
-        try:
-            clipboard = widget.winfo_toplevel().clipboard_get()
-            cursor_pos = widget.index(tk.INSERT)
-            widget.insert(cursor_pos, clipboard)
-        except tk.TclError:
-            pass
-
-    def do_cut():
-        widget.event_generate('<<Cut>>')
-
-    def show_menu(event):
-        menu = tk.Menu(widget, tearoff=0)
-        menu.add_command(label="Копировать", command=do_copy)
-        menu.add_command(label="Вставить", command=do_paste)
-        menu.add_command(label="Вырезать", command=do_cut)
-        menu.post(event.x_root, event.y_root)
-
-    widget.bind("<Button-3>", show_menu)
-
-
-def _bind_comma_to_dot(entry):
-    """Заменить запятую на точку при вводе и при вставке из буфера в числовых полях."""
-    def on_comma(_event):
-        entry.insert(tk.INSERT, '.')
-        return 'break'
-    entry.bind('<Key-comma>', on_comma)
-    def _fix_on_insert(_event=None):
-        try:
-            val = entry.get()
-            if ',' in val:
-                entry.delete(0, tk.END)
-                entry.insert(0, val.replace(',', '.'))
-        except Exception:
-            pass
-    entry.bind('<KeyRelease>', _fix_on_insert)
+_TYPE_INTERNAL_TO_DISPLAY = {'stock': 'Мос.Биржа', 'crypto': 'Крипто биржа'}
 
 
 def _parse_amount(value):
@@ -62,468 +41,356 @@ def _parse_amount(value):
     return float(str(value).strip().replace(',', '.'))
 
 
-def _format_currency(value, currency):
-    """Форматировать значение с валютой."""
-    symbols = {'RUB': '₽', 'USD': '$', 'EUR': '€', 'CNY': '¥'}
-    return f"{value:,.2f} {symbols.get(currency, currency)}"
+def _currency_codes():
+    """Список кодов валют из справочника (пустая БД -> ['RUB'])."""
+    codes = [c['code'] for c in get_currencies()]
+    return codes or ['RUB']
 
 
-def _center_dialog(dialog, width, height):
-    """Задать размер диалога и открыть его по центру экрана."""
-    x = (dialog.winfo_screenwidth() - width) // 2
-    y = (dialog.winfo_screenheight() - height) // 2
-    dialog.geometry(f"{width}x{height}+{x}+{y}")
+class AccountsView(QWidget):
+    """Раздел «Счета»: таблица + панель управления + статус."""
 
-
-class AccountsView(tb.Frame):
-    """Окно управления счетами."""
-
-    def __init__(self, parent, controller=None):
+    def __init__(self, parent=None, controller=None):
         super().__init__(parent)
         self.controller = controller
         self._create_ui()
         self.refresh()
 
+    # -- интерфейс -------------------------------------------------------------
+
     def _create_ui(self):
-        """Создание интерфейса."""
-        # Рамка таблицы
-        table_frame = tb.Frame(self)
-        table_frame.pack(fill=tk.BOTH, expand=True, pady=5, padx=5)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
 
-        # Treeview
-        columns = ('id', 'name', 'account_number', 'balance', 'currency', 'type', 'active')
-        self.tree = tb.Treeview(table_frame, columns=columns, show='headings', height=20)
+        self.model = ui_kit.TableModel(self._columns(), [])
+        self.table = ui_kit.make_table(self.model)
+        widths = (50, 160, 120, 130, 70, 110, 80)
+        for i, width in enumerate(widths):
+            self.table.horizontalHeader().resizeSection(i, width)
+        self.table.doubleClicked.connect(lambda index: self._edit_account())
+        layout.addWidget(self.table, 1)
 
-        self.tree.heading('id', text='ID')
-        self.tree.heading('name', text='Название')
-        self.tree.heading('account_number', text='Счёт')
-        self.tree.heading('balance', text='На счету')
-        self.tree.heading('currency', text='Валюта')
-        self.tree.heading('type', text='Тип')
-        self.tree.heading('active', text='Активен')
+        buttons = QHBoxLayout()
+        buttons.setSpacing(6)
+        buttons.addWidget(ui_kit.make_button('Добавить', 'success', self._add_account))
+        buttons.addWidget(ui_kit.make_button('Редактировать', 'info', self._edit_account))
+        buttons.addWidget(ui_kit.make_button('Удалить', 'danger', self._delete_account))
+        buttons.addWidget(ui_kit.make_button('Активность', 'warning', self._toggle_active))
+        buttons.addWidget(ui_kit.make_button('Пополнение', 'success', self._deposit))
+        buttons.addWidget(ui_kit.make_button('Списание', 'danger', self._withdraw))
+        buttons.addWidget(ui_kit.make_button('Обновить', 'info', self.refresh))
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
 
-        self.tree.column('id', width=40, anchor=tk.CENTER)
-        self.tree.column('name', width=100)
-        self.tree.column('account_number', width=100)
-        self.tree.column('balance', width=120, anchor=tk.E)
-        self.tree.column('currency', width=60, anchor=tk.CENTER)
-        self.tree.column('type', width=90, anchor=tk.CENTER)
-        self.tree.column('active', width=60, anchor=tk.CENTER)
+        self.status = ui_kit.MutedLabel('Готово')
+        layout.addWidget(self.status)
 
-        # Скроллбар
-        scrollbar = tb.Scrollbar(table_frame, orient=tk.VERTICAL, command=self.tree.yview)
-        self.tree.configure(yscroll=scrollbar.set)
-        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-
-        # Кнопки управления
-        btn_frame = tb.Frame(self)
-        btn_frame.pack(fill=tk.X, pady=5, padx=5)
-
-        tb.Button(btn_frame, text="Добавить", command=self._add_account, bootstyle="success").pack(side=tk.LEFT, padx=2)
-        tb.Button(btn_frame, text="Редактировать", command=self._edit_account, bootstyle="info").pack(side=tk.LEFT, padx=2)
-        tb.Button(btn_frame, text="Удалить", command=self._delete_account, bootstyle="danger").pack(side=tk.LEFT, padx=2)
-        tb.Button(btn_frame, text="Активность", command=self._toggle_active, bootstyle="warning").pack(side=tk.LEFT, padx=2)
-
-        # Кнопки операций с балансом
-        tb.Button(btn_frame, text="Пополнение", command=self._deposit, bootstyle="success").pack(side=tk.LEFT, padx=2)
-        tb.Button(btn_frame, text="Списание", command=self._withdraw, bootstyle="danger").pack(side=tk.LEFT, padx=2)
-        tb.Button(btn_frame, text="Обновить", command=self.refresh, bootstyle="info").pack(side=tk.LEFT, padx=2)
-
-        # Статус бар
-        self.status_var = tk.StringVar(value="Готово")
-        status_bar = tb.Label(self, textvariable=self.status_var, style='Muted.TLabel', anchor=tk.W)
-        status_bar.pack(fill=tk.X, side=tk.BOTTOM, padx=5, pady=(0, 5))
-
-        # Двойной клик — редактировать
-        self.tree.bind('<Double-1>', lambda e: self._edit_account())
+    def _columns(self):
+        """Описания колонок таблицы (rf. раздел 4 плана)."""
+        return [
+            {'header': 'ID', 'key': 'id', 'align': 'center'},
+            {'header': 'Название', 'key': 'name'},
+            {'header': 'Счёт', 'key': 'account_number'},
+            {'header': 'На счету', 'key': 'balance_display', 'align': 'right'},
+            {'header': 'Валюта', 'key': 'currency_code', 'align': 'center'},
+            {'header': 'Тип', 'key': 'type_display', 'align': 'center'},
+            {'header': 'Активен', 'key': 'active_display', 'align': 'center'},
+        ]
 
     def refresh(self):
         """Обновление таблицы."""
-        try:
-            children = self.tree.tk.call(self.tree._w, "children", "")
-        except Exception:
-            return
-        for item in children:
-            self.tree.delete(item)
-
         accounts = get_all_accounts()
+        rows = []
+        for account in accounts:
+            row = dict(account)
+            row['currency_code'] = row.get('currency_code') or 'RUB'
+            row['account_number'] = row.get('account_number') or ''
+            row['balance_display'] = ui_kit.format_money(row.get('balance') or 0,
+                                                         row['currency_code'])
+            row['type_display'] = _TYPE_INTERNAL_TO_DISPLAY.get(
+                row.get('broker_type'), row.get('broker_type') or '')
+            row['active_display'] = 'Да' if row.get('active') == 1 else 'Нет'
+            rows.append(row)
+        self.model.set_rows(rows)
+        self.status.setText('Нет счетов' if not accounts
+                            else f'Всего счетов: {len(accounts)}')
 
-        if not accounts:
-            self.status_var.set("Нет счетов")
-            return
+    def _selected(self):
+        """(id, имя) выбранной строки таблицы либо (None, None)."""
+        indexes = self.table.selectionModel().selectedRows()
+        if not indexes:
+            return None, None
+        row = self.model.rows[indexes[0].row()]
+        return int(row['id']), row['name']
 
-        for acc in accounts:
-            # Определяем тип
-            type_map = {'stock': 'Мос.Биржа', 'crypto': 'Крипто биржа'}
-            type_display = type_map.get(acc["broker_type"], acc["broker_type"])
-
-            # Определяем валюту
-            currency = acc["currency_code"] if "currency_code" in acc.keys() else "RUB"
-
-            # Счёт
-            account_number = acc["account_number"] if "account_number" in acc.keys() else ""
-
-            # Форматируем баланс
-            balance_val = acc["balance"] if "balance" in acc.keys() else 0
-            balance_str = _format_currency(balance_val, currency)
-
-            active_display = "Да" if "active" in acc.keys() and acc["active"] == 1 else "Нет"
-
-            self.tree.insert('', tk.END, values=(
-                acc["id"],
-                acc["name"],
-                account_number,
-                balance_str,
-                currency,
-                type_display,
-                active_display
-            ), tags=(str(acc["id"]),))
-
-        apply_zebra(self.tree)
-        self.status_var.set(f"Всего счетов: {len(accounts)}")
-
-    def _get_selected_id(self):
-        """Получить ID выбранного счёта."""
-        selected = self.tree.selection()
-        if not selected:
-            return None
-        item = self.tree.item(selected[0])
-        return int(item['values'][0])
+    # -- добавление / редактирование --------------------------------------------
 
     def _add_account(self):
-        """Открытие формы добавления счёта."""
-        dialog = tb.Toplevel(self.master)
-        dialog.title("Добавить счёт")
-        _center_dialog(dialog, 400, 280)
-        dialog.transient(self.master)
-        dialog.grab_set()
-
-        row = 0
-
-        tb.Label(dialog, text="Название").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        name_var = tk.StringVar()
-        name_entry = tb.Entry(dialog, textvariable=name_var)
-        name_entry.grid(row=row, column=1, padx=10, pady=5)
-        _bind_entry_context_menu(name_entry)
-        row += 1
-
-        tb.Label(dialog, text="Счёт").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        account_number_var = tk.StringVar()
-        account_number_entry = tb.Entry(dialog, textvariable=account_number_var)
-        account_number_entry.grid(row=row, column=1, padx=10, pady=5)
-        _bind_entry_context_menu(account_number_entry)
-        row += 1
-
-        tb.Label(dialog, text="Тип").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        type_var = tk.StringVar(value="Мос.Биржа")
-        tb.Combobox(dialog, textvariable=type_var,
-                      values=["Мос.Биржа", "Крипто биржа"],
-                      state="readonly", width=28).grid(row=row, column=1, padx=10, pady=5)
-        row += 1
-
-        tb.Label(dialog, text="Валюта").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        currencies = get_currencies()
-        currency_codes = [c["code"] for c in currencies]
-        currency_var = tk.StringVar(value=currency_codes[0] if currency_codes else "RUB")
-        tb.Combobox(dialog, textvariable=currency_var, values=currency_codes,
-                      state="readonly", width=28).grid(row=row, column=1, padx=10, pady=5)
-        row += 1
-
-        tb.Label(dialog, text="Начальный баланс").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        balance_var = tk.StringVar(value="0")
-        balance_entry = tb.Entry(dialog, textvariable=balance_var)
-        balance_entry.grid(row=row, column=1, padx=10, pady=5)
-        _bind_entry_context_menu(balance_entry)
-        _bind_comma_to_dot(balance_entry)
-        attach_calc_button(dialog, balance_entry, row=row, column=2)
-        row += 1
-
-        def on_save():
-            name = name_var.get().strip()
-            if not name:
-                messagebox.showerror("Ошибка", "Введите название счёта")
-                return
-            try:
-                balance = _parse_amount(balance_var.get())
-            except ValueError:
-                messagebox.showerror("Ошибка", "Некорректный баланс")
-                return
-
-            currency_id_val = get_currency_id(currency_var.get())
-            account_id = add_account(name, account_number_var.get().strip(), _TYPE_DISPLAY_TO_INTERNAL.get(type_var.get(), type_var.get()), currency_var.get(), balance)
-            if account_id:
-                messagebox.showinfo("Успех", f"Счёт '{name}' добавлен")
-                dialog.destroy()
-                self.refresh()
-                if self.controller:
-                    self.controller._update_account_combo()
-            else:
-                messagebox.showerror("Ошибка", "Счёт с таким названием уже существует")
-
-        btn_frame = tb.Frame(dialog)
-        btn_frame.grid(row=row, column=0, columnspan=2, pady=10)
-        tb.Button(btn_frame, text="Сохранить", command=on_save, bootstyle="success").pack(side=tk.LEFT, padx=5)
-        tb.Button(btn_frame, text="Отмена", command=dialog.destroy, bootstyle="secondary").pack(side=tk.LEFT, padx=5)
+        self._account_dialog()
 
     def _edit_account(self):
-        """Открытие формы редактирования счёта."""
-        account_id = self._get_selected_id()
+        account_id, _ = self._selected()
         if not account_id:
-            messagebox.showwarning("Внимание", "Выберите счёт для редактирования")
+            QMessageBox.warning(self, 'Внимание',
+                                'Выберите счёт для редактирования')
             return
-
         account = get_account(account_id)
         if not account:
-            messagebox.showerror("Ошибка", "Счёт не найден")
+            QMessageBox.critical(self, 'Ошибка', 'Счёт не найден')
             return
+        self._account_dialog(dict(account))
 
-        dialog = tb.Toplevel(self.master)
-        dialog.title(f"Редактировать: {account['name']}")
-        _center_dialog(dialog, 400, 320)
-        dialog.transient(self.master)
-        dialog.grab_set()
+    def _account_dialog(self, account=None):
+        """Форма счёта: одна на добавление (account=None) и редактирование."""
+        is_edit = account is not None
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f'Редактировать: {account["name"]}' if is_edit
+                              else 'Добавить счёт')
 
+        grid = QGridLayout(dialog)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
         row = 0
 
-        tb.Label(dialog, text="Название").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        name_var = tk.StringVar(value=account["name"])
-        name_entry = tb.Entry(dialog, textvariable=name_var)
-        name_entry.grid(row=row, column=1, padx=10, pady=5)
-        _bind_entry_context_menu(name_entry)
+        name_edit = QLineEdit(account['name'] if is_edit else '')
+        grid.addWidget(QLabel('Название'), row, 0)
+        grid.addWidget(name_edit, row, 1)
         row += 1
 
-        acct_num = account["account_number"] if "account_number" in account.keys() else ""
-        tb.Label(dialog, text="Счёт").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        account_number_var = tk.StringVar(value=acct_num)
-        account_number_entry = tb.Entry(dialog, textvariable=account_number_var)
-        account_number_entry.grid(row=row, column=1, padx=10, pady=5)
-        _bind_entry_context_menu(account_number_entry)
+        account_number_edit = QLineEdit(
+            (account.get('account_number') or '') if is_edit else '')
+        grid.addWidget(QLabel('Счёт'), row, 0)
+        grid.addWidget(account_number_edit, row, 1)
         row += 1
 
-        tb.Label(dialog, text="Тип").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        type_var = tk.StringVar(value=display_type(account["broker_type"]))
-        tb.Combobox(dialog, textvariable=type_var,
-                      values=["Мос.Биржа", "Крипто биржа"],
-                      state="readonly", width=28).grid(row=row, column=1, padx=10, pady=5)
+        type_combo = QComboBox()
+        type_combo.addItems(['Мос.Биржа', 'Крипто биржа'])
+        type_display = (_TYPE_INTERNAL_TO_DISPLAY.get(account.get('broker_type'),
+                                                      'Мос.Биржа') if is_edit
+                        else 'Мос.Биржа')
+        type_combo.setCurrentText(type_display)
+        grid.addWidget(QLabel('Тип'), row, 0)
+        grid.addWidget(type_combo, row, 1)
         row += 1
 
-        tb.Label(dialog, text="Валюта").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        currency_code = account["currency_code"] if "currency_code" in account.keys() else "RUB"
-        currencies = get_currencies()
-        currency_codes = [c["code"] for c in currencies]
-        currency_var = tk.StringVar(value=currency_code)
-        tb.Combobox(dialog, textvariable=currency_var, values=currency_codes,
-                      state="readonly", width=28).grid(row=row, column=1, padx=10, pady=5)
+        currency_combo = QComboBox()
+        currency_combo.addItems(_currency_codes())
+        currency_combo.setCurrentText(
+            (account.get('currency_code') or 'RUB') if is_edit else 'RUB')
+        grid.addWidget(QLabel('Валюта'), row, 0)
+        grid.addWidget(currency_combo, row, 1)
         row += 1
 
-        tb.Label(dialog, text="Баланс").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        balance_val = account["balance"] if "balance" in account.keys() else 0
-        balance_var = tk.StringVar(value=f"{balance_val:.2f}")
-        balance_entry = tb.Entry(dialog, textvariable=balance_var)
-        balance_entry.grid(row=row, column=1, padx=10, pady=5)
-        _bind_entry_context_menu(balance_entry)
-        _bind_comma_to_dot(balance_entry)
-        attach_calc_button(dialog, balance_entry, row=row, column=2)
+        balance_label = 'Баланс' if is_edit else 'Начальный баланс'
+        balance_value = (account.get('balance') or 0) if is_edit else 0
+        balance_edit = QLineEdit('%.2f' % balance_value)
+        grid.addWidget(QLabel(balance_label), row, 0)
+        grid.addWidget(balance_edit, row, 1)
+        ui_kit.attach_calc_button(grid, balance_edit, row=row, column=2)
         row += 1
 
-        tb.Label(dialog, text="Активен").grid(row=row, column=0, sticky=tk.W, padx=10, pady=5)
-        active_val = 1 if "active" in account.keys() and account["active"] == 1 else 0
-        active_var = tk.StringVar(value="Да" if active_val == 1 else "Нет")
-        tb.Combobox(dialog, textvariable=active_var,
-                      values=["Да", "Нет"],
-                      state="readonly", width=28).grid(row=row, column=1, padx=10, pady=5)
-        row += 1
+        active_combo = None
+        if is_edit:
+            active_combo = QComboBox()
+            active_combo.addItems(['Да', 'Нет'])
+            active_combo.setCurrentText('Да' if account.get('active') == 1 else 'Нет')
+            grid.addWidget(QLabel('Активен'), row, 0)
+            grid.addWidget(active_combo, row, 1)
+            row += 1
 
         def on_save():
-            name = name_var.get().strip()
+            name = name_edit.text().strip()
             if not name:
-                messagebox.showerror("Ошибка", "Введите название счёта")
+                QMessageBox.critical(dialog, 'Ошибка', 'Введите название счёта')
                 return
             try:
-                balance = _parse_amount(balance_var.get())
+                balance = _parse_amount(balance_edit.text())
             except ValueError:
-                messagebox.showerror("Ошибка", "Некорректный баланс")
+                QMessageBox.critical(dialog, 'Ошибка', 'Некорректный баланс')
                 return
-            active = 1 if active_var.get() == "Да" else 0
+            internal_type = _TYPE_DISPLAY_TO_INTERNAL.get(
+                type_combo.currentText(), type_combo.currentText())
+            currency = currency_combo.currentText()
 
-            update_account(account_id, name, account_number_var.get().strip(), _TYPE_DISPLAY_TO_INTERNAL.get(type_var.get(), type_var.get()), currency_var.get(), balance, active)
-            messagebox.showinfo("Успех", f"Счёт '{name}' обновлён")
-            dialog.destroy()
+            if is_edit:
+                active = 1 if active_combo.currentText() == 'Да' else 0
+                update_account(account['id'], name,
+                               account_number_edit.text().strip(),
+                               internal_type, currency, balance, active)
+                QMessageBox.information(dialog, 'Успех',
+                                        f"Счёт '{name}' обновлён")
+            else:
+                account_id = add_account(name, account_number_edit.text().strip(),
+                                         internal_type, currency, balance)
+                if not account_id:
+                    QMessageBox.critical(dialog, 'Ошибка',
+                                         'Счёт с таким названием уже существует')
+                    return
+                QMessageBox.information(dialog, 'Успех', f"Счёт '{name}' добавлен")
+            dialog.accept()
             self.refresh()
             if self.controller:
                 self.controller._update_account_combo()
 
-        btn_frame = tb.Frame(dialog)
-        btn_frame.grid(row=row, column=0, columnspan=2, pady=10)
-        tb.Button(btn_frame, text="Сохранить", command=on_save, bootstyle="success").pack(side=tk.LEFT, padx=5)
-        tb.Button(btn_frame, text="Отмена", command=dialog.destroy, bootstyle="secondary").pack(side=tk.LEFT, padx=5)
+        grid.addWidget(
+            ui_kit.make_button_box([
+                ('Сохранить', 'success', on_save,
+                 QDialogButtonBox.AcceptRole),
+                ('Отмена', 'secondary', dialog.reject,
+                 QDialogButtonBox.RejectRole),
+            ]), row, 0, 1, 3)
+
+        grid.setColumnStretch(1, 1)
+        dialog.resize(420, dialog.sizeHint().height())
+        dialog.exec()
+
+    # -- удаление / активность ----------------------------------------------------
 
     def _delete_account(self):
-        """Удаление счёта."""
-        account_id = self._get_selected_id()
+        account_id, account_name = self._selected()
         if not account_id:
-            messagebox.showwarning("Внимание", "Выберите счёт для удаления")
+            QMessageBox.warning(self, 'Внимание', 'Выберите счёт для удаления')
             return
 
-        item = self.tree.item(self.tree.selection()[0])
-        account_name = item['values'][1]
-
-        # Проверяем есть ли активы
-        from database import get_all_assets
         assets = get_all_assets(account_id)
         if assets:
-            messagebox.showwarning("Невозможно удалить",
-                                    f"Нельзя удалить счёт '{account_name}', "
-                                    f"так как на нём {len(assets)} активов.\n"
-                                    f"Сначала перенесите или удалите активы.")
+            QMessageBox.warning(self, 'Невозможно удалить',
+                                f"Нельзя удалить счёт '{account_name}', "
+                                f'так как на нём {len(assets)} активов.\n'
+                                f'Сначала перенесите или удалите активы.')
             return
 
-        if messagebox.askyesno("Подтверждение", f"Удалить счёт '{account_name}'?"):
-            result = delete_account(account_id)
-            if result:
-                messagebox.showinfo("Успех", f"Счёт '{account_name}' удалён")
+        # Предпроверка зависимых записей (транзакции/срезы): без неё
+        # delete_account выбросит IntegrityError, а его коннект удержит
+        # write-блокировку БД до срабатывания циклического сборщика мусора
+        # (в tk-версии то же исключение утекало из колбэка кнопки).
+        # Сообщение — то же, что и в ветке False.
+        conn = get_connection()
+        try:
+            deps = conn.execute(
+                'SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = ?),'
+                '       (SELECT COUNT(*) FROM snapshots   WHERE account_id = ?)',
+                (account_id, account_id)).fetchone()
+        finally:
+            conn.close()
+        if deps[0] or deps[1]:
+            QMessageBox.critical(self, 'Ошибка', 'Не удалось удалить счёт')
+            return
+
+        if QMessageBox.question(self, 'Подтверждение',
+                                f"Удалить счёт '{account_name}'?") == QMessageBox.Yes:
+            try:
+                deleted = delete_account(account_id)
+            except sqlite3.IntegrityError:
+                # Гонка: зависимость появилась между проверкой и удалением
+                deleted = False
+            if deleted:
+                QMessageBox.information(self, 'Успех',
+                                        f"Счёт '{account_name}' удалён")
                 self.refresh()
                 if self.controller:
                     self.controller._update_account_combo()
             else:
-                messagebox.showerror("Ошибка", "Не удалось удалить счёт")
+                QMessageBox.critical(self, 'Ошибка', 'Не удалось удалить счёт')
 
     def _toggle_active(self):
-        """Переключить статус active счёта."""
-        account_id = self._get_selected_id()
+        account_id, account_name = self._selected()
         if not account_id:
-            messagebox.showwarning("Внимание", "Выберите счёт")
+            QMessageBox.warning(self, 'Внимание', 'Выберите счёт')
             return
-
-        item = self.tree.item(self.tree.selection()[0])
-        account_name = item['values'][1]
-
         new_active = toggle_account_active(account_id)
         if new_active is not None:
-            status = "активирован" if new_active == 1 else "деактивирован"
-            messagebox.showinfo("Успех", f"Счёт '{account_name}' {status}")
+            status = 'активирован' if new_active == 1 else 'деактивирован'
+            QMessageBox.information(self, 'Успех',
+                                    f"Счёт '{account_name}' {status}")
             self.refresh()
 
-    def _deposit(self):
-        """Пополнение счёта."""
-        account_id = self._get_selected_id()
-        if not account_id:
-            messagebox.showwarning("Внимание", "Выберите счёт для пополнения")
-            return
+    # -- пополнение / списание ------------------------------------------------------
 
-        account = get_account(account_id)
-        dialog = tb.Toplevel(self.master)
-        dialog.title(f"Пополнение: {account['name']}")
-        _center_dialog(dialog, 350, 290)
-        dialog.transient(self.master)
-        dialog.grab_set()
+    def _operation_dialog(self, account, withdraw_mode):
+        """Диалог пополнения/списания: сумма (±), дата, примечание."""
+        verb = 'Списание' if withdraw_mode else 'Пополнение'
+        save_label = 'Списать' if withdraw_mode else 'Пополнить'
+        save_variant = 'danger' if withdraw_mode else 'success'
 
-        tb.Label(dialog, text=f"Счёт: {account['name']}").pack(pady=5)
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f'{verb}: {account["name"]}')
 
-        tb.Label(dialog, text="Сумма").pack(pady=5)
-        amount_var = tk.StringVar()
-        amount_row = tb.Frame(dialog)
-        amount_row.pack(pady=5)
-        amount_entry = tb.Entry(amount_row, textvariable=amount_var)
-        amount_entry.pack(side=tk.LEFT)
-        _bind_entry_context_menu(amount_entry)
-        _bind_comma_to_dot(amount_entry)
-        attach_calc_button(dialog, amount_entry, container=amount_row)
+        layout = QVBoxLayout(dialog)
+        layout.setSpacing(8)
+        layout.addWidget(QLabel(f'Счёт: {account["name"]}'))
+        if withdraw_mode:
+            layout.addWidget(QLabel('Доступно: ' + ui_kit.format_money(
+                account.get('balance') or 0,
+                account.get('currency_code') or 'RUB')))
 
-        tb.Label(dialog, text="Дата").pack(pady=5)
-        date_entry = create_date_entry(dialog, initial_date=datetime.now().date(), width=28)
-        date_entry.pack(pady=5)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
 
-        tb.Label(dialog, text="Примечание").pack(pady=5)
-        notes_var = tk.StringVar()
-        notes_entry = tb.Entry(dialog, textvariable=notes_var)
-        notes_entry.pack(pady=5)
-        _bind_entry_context_menu(notes_entry)
+        amount_edit = QLineEdit()
+        grid.addWidget(QLabel('Сумма'), 0, 0)
+        grid.addWidget(amount_edit, 0, 1)
+        ui_kit.attach_calc_button(grid, amount_edit, row=0, column=2)
+
+        date_edit = ui_kit.make_date_edit(initial_date=date.today())
+        grid.addWidget(QLabel('Дата'), 1, 0)
+        grid.addWidget(date_edit, 1, 1)
+
+        notes_edit = QLineEdit()
+        grid.addWidget(QLabel('Примечание'), 2, 0)
+        grid.addWidget(notes_edit, 2, 1)
+        grid.setColumnStretch(1, 1)
+        layout.addLayout(grid)
 
         def on_save():
             try:
-                amount = _parse_amount(amount_var.get())
-                if amount <= 0:
-                    messagebox.showerror("Ошибка", "Сумма должна быть больше 0")
-                    return
+                amount = _parse_amount(amount_edit.text())
             except ValueError:
-                messagebox.showerror("Ошибка", "Некорректная сумма")
+                QMessageBox.critical(dialog, 'Ошибка', 'Некорректная сумма')
                 return
-
-            tx_date = date_entry.get_date().strftime("%Y-%m-%d")
-            success, msg = deposit(account_id, amount, notes_var.get(), tx_date=tx_date)
+            if amount <= 0:
+                QMessageBox.critical(dialog, 'Ошибка',
+                                     'Сумма должна быть больше 0')
+                return
+            tx_date = date_edit.date().toString('yyyy-MM-dd')
+            if withdraw_mode:
+                success, msg = withdraw(account['id'], amount,
+                                        notes_edit.text(), tx_date=tx_date)
+            else:
+                success, msg = deposit(account['id'], amount,
+                                       notes_edit.text(), tx_date=tx_date)
             if success:
-                messagebox.showinfo("Успех", msg)
-                dialog.destroy()
+                QMessageBox.information(dialog, 'Успех', msg)
+                dialog.accept()
                 self.refresh()
             else:
-                messagebox.showerror("Ошибка", msg)
+                QMessageBox.critical(dialog, 'Ошибка', msg)
 
-        btn_frame = tb.Frame(dialog)
-        btn_frame.pack(pady=10)
-        tb.Button(btn_frame, text="Пополнить", command=on_save, bootstyle="success").pack(side=tk.LEFT, padx=5)
-        tb.Button(btn_frame, text="Отмена", command=dialog.destroy, bootstyle="secondary").pack(side=tk.LEFT, padx=5)
+        layout.addWidget(
+            ui_kit.make_button_box([
+                (save_label, save_variant, on_save,
+                 QDialogButtonBox.AcceptRole),
+                ('Отмена', 'secondary', dialog.reject,
+                 QDialogButtonBox.RejectRole),
+            ]))
+
+        dialog.resize(380, dialog.sizeHint().height())
+        dialog.exec()
+
+    def _deposit(self):
+        account_id, _ = self._selected()
+        if not account_id:
+            QMessageBox.warning(self, 'Внимание', 'Выберите счёт для пополнения')
+            return
+        account = get_account(account_id)
+        self._operation_dialog(dict(account), withdraw_mode=False)
 
     def _withdraw(self):
-        """Списание со счёта."""
-        account_id = self._get_selected_id()
+        account_id, _ = self._selected()
         if not account_id:
-            messagebox.showwarning("Внимание", "Выберите счёт для списания")
+            QMessageBox.warning(self, 'Внимание', 'Выберите счёт для списания')
             return
-
         account = get_account(account_id)
-        dialog = tb.Toplevel(self.master)
-        dialog.title(f"Списание: {account['name']}")
-        _center_dialog(dialog, 350, 320)
-        dialog.transient(self.master)
-        dialog.grab_set()
-
-        balance_val = account["balance"] if "balance" in account.keys() else 0
-        currency = account["currency_code"] if "currency_code" in account.keys() else "RUB"
-        tb.Label(dialog, text=f"Счёт: {account['name']}").pack(pady=5)
-        tb.Label(dialog, text=f"Доступно: {balance_val:,.2f} {currency}").pack(pady=5)
-
-        tb.Label(dialog, text="Сумма").pack(pady=5)
-        amount_var = tk.StringVar()
-        amount_row = tb.Frame(dialog)
-        amount_row.pack(pady=5)
-        amount_entry = tb.Entry(amount_row, textvariable=amount_var)
-        amount_entry.pack(side=tk.LEFT)
-        _bind_entry_context_menu(amount_entry)
-        _bind_comma_to_dot(amount_entry)
-        attach_calc_button(dialog, amount_entry, container=amount_row)
-
-        tb.Label(dialog, text="Дата").pack(pady=5)
-        date_entry = create_date_entry(dialog, initial_date=datetime.now().date(), width=28)
-        date_entry.pack(pady=5)
-
-        tb.Label(dialog, text="Примечание").pack(pady=5)
-        notes_var = tk.StringVar()
-        notes_entry = tb.Entry(dialog, textvariable=notes_var)
-        notes_entry.pack(pady=5)
-        _bind_entry_context_menu(notes_entry)
-
-        def on_save():
-            try:
-                amount = _parse_amount(amount_var.get())
-                if amount <= 0:
-                    messagebox.showerror("Ошибка", "Сумма должна быть больше 0")
-                    return
-            except ValueError:
-                messagebox.showerror("Ошибка", "Некорректная сумма")
-                return
-
-            tx_date = date_entry.get_date().strftime("%Y-%m-%d")
-            success, msg = withdraw(account_id, amount, notes_var.get(), tx_date=tx_date)
-            if success:
-                messagebox.showinfo("Успех", msg)
-                dialog.destroy()
-                self.refresh()
-            else:
-                messagebox.showerror("Ошибка", msg)
-
-        btn_frame = tb.Frame(dialog)
-        btn_frame.pack(pady=10)
-        tb.Button(btn_frame, text="Списать", command=on_save, bootstyle="danger").pack(side=tk.LEFT, padx=5)
-        tb.Button(btn_frame, text="Отмена", command=dialog.destroy, bootstyle="secondary").pack(side=tk.LEFT, padx=5)
+        self._operation_dialog(dict(account), withdraw_mode=True)

@@ -1,0 +1,41 @@
+{
+    "name": "light",
+    "comment": "Светлая тема ФинРост. Значения сверены с макетом www/finrost_ui_preview.html (вариант A): белая боковая панель, активный пункт — бирюзовый #0e7490.",
+    "colors": {
+        "bg": "#f2f5f9",
+        "surface": "#ffffff",
+        "surface_2": "#f7f9fc",
+        "border": "#e4e9f1",
+        "text": "#0f172a",
+        "text_2": "#5f6b7a",
+        "accent": "#10b981",
+        "accent_strong": "#12805c",
+        "accent_soft": "#e9f8f1",
+        "on_accent": "#ffffff",
+        "danger": "#c2413b",
+        "danger_soft": "#fdecec",
+        "warning": "#f59e0b",
+        "warning_text": "#9a6b06",
+        "warning_soft": "#fef8e0",
+        "warning_hover": "#fde68a",
+        "info": "#1d5fa8",
+        "info_soft": "#dbeafe",
+        "purple": "#7c3aed",
+        "sidebar": "#ffffff",
+        "sidebar_border": "#dde4ec",
+        "sidebar_text": "#33475c",
+        "sidebar_hover": "#eef3f9",
+        "sidebar_active": "#0e7490",
+        "sidebar_active_text": "#ffffff",
+        "sidebar_title": "#16324a",
+        "sidebar_subtitle": "#71829a"
+    },
+    "fonts": {
+        "family": "Segoe UI",
+        "base": 10,
+        "small": 9,
+        "title": 16,
+        "metric": 22,
+        "display": 12
+    }
+}

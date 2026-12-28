@@ -1,11 +1,20 @@
-"""Проверка актуальности данных и сохранение среза портфеля."""
-import tkinter as tk
-import threading
-import queue
-from datetime import datetime, timedelta
-from tkinter import messagebox
-import ttkbootstrap as tb
+"""Проверка актуальности данных и сохранение среза портфеля.
 
+UI-часть перенесена на PySide6 (этапы 2.3 и 4 плана): прогресс обновления
+цен — QDialog + QProgressBar + QThread-воркер с сигналами progress /
+asset_error / done (прямых вызовов UI из потока нет, доставка queued);
+диалог пропущенного месяца — QDialog; сообщения — QMessageBox. Бизнес-код
+(проверки актуальности, _refresh_rates, цепочка save_snapshot_full) — без
+изменений; в save_snapshot_full заменена только UI-обвязка:
+messagebox -> QMessageBox, tk.StringVar -> статус-колбэк.
+"""
+from datetime import datetime, timedelta
+
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox,
+                               QProgressBar, QVBoxLayout)
+
+import ui_kit
 from database import (
     get_connection, get_all_assets, update_asset_price, save_snapshot,
     get_latest_snapshot_month, _MONTH_NAMES, upsert_rate_history,
@@ -85,70 +94,130 @@ def _refresh_rates():
 
 # ── Окно прогресса обновления цен ──────────────────────────────────
 
-class _PriceRefreshDialog:
-    """Всплывающее окно с прогресс-баром для обновления цен."""
+class _PriceRefreshDialog(QDialog):
+    """Всплывающее окно с прогресс-баром для обновления цен (Qt).
 
-    def __init__(self, parent):
-        self.dialog = tb.Toplevel(parent)
-        self.dialog.title("Обновление цен активов")
-        self.dialog.geometry("450x120")
-        self.dialog.transient(parent)
-        self.dialog.grab_set()
+    Аналог tk-Toplevel: фиксированный размер, модальное; закрытие крестиком,
+    Alt+F4 и Esc запрещено до завершения обновления (closeEvent/reject
+    игнорируются — в tk то же делал protocol("WM_DELETE_WINDOW")).
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Обновление цен активов")
+        self.setFixedSize(450, 120)
+        self.setWindowModality(Qt.ApplicationModal)
         # Запретить закрытие окна крестиком во время обновления
-        self.dialog.protocol("WM_DELETE_WINDOW", lambda: None)
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowCloseButtonHint)
 
-        tb.Label(
-            self.dialog,
-            text="Обновление текущих цен с Московской биржи...",
-            padding=10,
-        ).pack(fill=tk.X)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(6)
 
-        self.progress = tb.Progressbar(
-            self.dialog, mode='determinate', maximum=100,
-        )
-        self.progress.pack(fill=tk.X, padx=10, pady=5)
+        layout.addWidget(QLabel("Обновление текущих цен с Московской биржи..."))
 
-        self.status_label = tb.Label(
-            self.dialog, text="Ожидание...", foreground="gray",
-        )
-        self.status_label.pack(pady=5)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setTextVisible(False)  # как у ttkbootstrap Progressbar
+        layout.addWidget(self.progress)
+
+        self.status_label = ui_kit.MutedLabel("Ожидание...")
+        layout.addWidget(self.status_label)
+
+        self.total = 0
+        self.count = 0
 
     def set_range(self, total):
         self.total = total
         self.count = 0
 
-    def update(self, ticker, price):
+    def set_progress(self, ticker, price):
+        # В tk метод назывался update(); в Qt имя update() занято
+        # QWidget.update() (перерисовка) — переименован, чтобы не затенять.
         self.count += 1
         if self.total > 0:
-            self.progress['value'] = (self.count / self.total) * 100
-        self.status_label.configure(text=f"[{self.count}/{self.total}] {ticker}: {price:.2f}")
+            self.progress.setValue(int(self.count / self.total * 100))
+        self.status_label.setText(f"[{self.count}/{self.total}] {ticker}: {price:.2f}")
 
     def set_error(self, ticker):
         self.count += 1
         if self.total > 0:
-            self.progress['value'] = (self.count / self.total) * 100
-        self.status_label.configure(text=f"[{self.count}/{self.total}] {ticker}: не найдено")
+            self.progress.setValue(int(self.count / self.total * 100))
+        self.status_label.setText(f"[{self.count}/{self.total}] {ticker}: не найдено")
 
-    def close(self):
-        self.dialog.destroy()
+    def closeEvent(self, event):
+        event.ignore()  # во время обновления окно не закрывается (как в tk)
+
+    def reject(self):
+        pass  # Esc не закрывает окно во время обновления
 
 
-# ── Обновление цен с прогрессом (асинхронный паттерн) ─────────────
+# ── Обновление цен с прогрессом (QThread-воркер, этап 4) ───────────
 
-def _refresh_prices_with_progress(parent, status_var=None):
+
+class _SnapshotPriceWorker(QThread):
+    """Фоновый поток обновления цен для прогресс-диалога (этап 4).
+
+    Сетевые запросы и запись цен — в потоке; UI не трогается: результаты
+    доставляются только сигналами (queued-доставка в главный поток).
+    Прерывание — requestInterruption(), проверяется перед каждым активом.
+    """
+
+    progress = Signal(str, float)   # (тикер, цена) — успешно обновлён
+    asset_error = Signal(str)       # тикер — не найден / ошибка запроса
+    done = Signal(int, int)         # (success, not_found)
+
+    def __init__(self, assets, disabled_set, parent=None):
+        super().__init__(parent)
+        self._assets = assets
+        self._disabled_set = disabled_set
+
+    def run(self):
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        success = not_found = 0
+        for asset in self._assets:
+            if self.isInterruptionRequested():
+                return
+            # Тикеры с флагом «Выкл» не запрашиваем (например, погашенные облигации)
+            if asset["ticker"] in self._disabled_set:
+                continue
+            try:
+                price, error = fetch_price(asset["ticker"], asset["asset_type"])
+                if price is not None:
+                    update_asset_price(asset["id"], price, now)
+                    success += 1
+                    self.progress.emit(asset["ticker"], price)
+                else:
+                    if error == "not_found":
+                        # Бумага снята с торгов — исключаем из дальнейших обновлений
+                        set_ticker_disabled(asset["ticker"], True)
+                    not_found += 1
+                    self.asset_error.emit(asset["ticker"])
+            except Exception:
+                not_found += 1
+                self.asset_error.emit(asset["ticker"])
+        self.done.emit(success, not_found)
+
+
+def _refresh_prices_with_progress(parent, set_status=None):
     """Асинхронно обновить цены всех активов с модальным прогресс-баром.
 
-    Использует фоновый поток + queue.Queue + after-polling (тот же паттерн,
-    что в assets_view._refresh_prices). wait_window() блокирует возврат
-    до завершения потока, но событийный цикл Tkinter крутится — окно
-    можно перетаскивать, UI отзывчив.
+    Паттерн (этап 4): QThread-воркер с сигналами progress / asset_error /
+    done. dialog.exec() даёт вложенный цикл событий — сигналы доставляются
+    в UI-поток, UI отзывчив, окно можно перетаскивать; прямых вызовов UI
+    из потока нет (аналог wait_window() в tk).
+
+    Args:
+        parent: родительский виджет Qt для диалога.
+        set_status: вызываемый статус-колбэк text -> None (опционально).
 
     Returns:
         (success, not_found, completed: bool)
     """
     if not is_connected():
-        if status_var:
-            status_var.set("Нет интернета. Цены не обновлены.")
+        if set_status:
+            set_status("Нет интернета. Цены не обновлены.")
         return 0, 0, False
 
     assets = get_all_assets()
@@ -160,71 +229,91 @@ def _refresh_prices_with_progress(parent, status_var=None):
     progress_dialog.set_range(total)
 
     result = {'done': False, 'success': 0, 'not_found': 0}
-    msg_queue = queue.Queue()
 
-    disabled_set = get_disabled_tickers()
+    def on_progress(ticker, price):
+        progress_dialog.set_progress(ticker, price)
 
-    def worker():
-        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        success = not_found = 0
-        for asset in assets:
-            # Тикеры с флагом «Выкл» не запрашиваем (например, погашенные облигации)
-            if asset["ticker"] in disabled_set:
-                continue
-            try:
-                price, error = fetch_price(asset["ticker"], asset["asset_type"])
-                if price is not None:
-                    update_asset_price(asset["id"], price, now)
-                    success += 1
-                    msg_queue.put(("progress", asset["ticker"], price))
-                elif error == "not_found":
-                    # Бумага снята с торгов — исключаем из дальнейших обновлений
-                    set_ticker_disabled(asset["ticker"], True)
-                    not_found += 1
-                    msg_queue.put(("error", asset["ticker"]))
-                else:
-                    not_found += 1
-                    msg_queue.put(("error", asset["ticker"]))
-            except Exception:
-                not_found += 1
-                msg_queue.put(("error", asset["ticker"]))
-        msg_queue.put(("done", success, not_found))
+    def on_error(ticker):
+        progress_dialog.set_error(ticker)
 
-    threading.Thread(target=worker, daemon=True).start()
+    def on_done(success, not_found):
+        result['done'] = True
+        result['success'] = success
+        result['not_found'] = not_found
+        progress_dialog.accept()
 
-    def poll():
-        try:
-            while True:
-                msg = msg_queue.get_nowait()
-                if msg[0] == "done":
-                    result['done'] = True
-                    result['success'] = msg[1]
-                    result['not_found'] = msg[2]
-                    progress_dialog.close()
-                    return
-                elif msg[0] == "progress":
-                    progress_dialog.update(msg[1], msg[2])
-                elif msg[0] == "error":
-                    progress_dialog.set_error(msg[1])
-        except queue.Empty:
-            pass
+    worker = _SnapshotPriceWorker(assets, get_disabled_tickers())
+    worker.progress.connect(on_progress)
+    worker.asset_error.connect(on_error)
+    worker.done.connect(on_done)
+    worker.finished.connect(worker.deleteLater)
+    worker.start()
 
-        if not result['done']:
-            parent.after(100, poll)
-
-    poll()
-    # Блокирует до close(), но событийный цикл крутится — UI отзывчив
-    progress_dialog.dialog.wait_window()
+    # exec() крутит вложенный цикл событий до accept() в on_done —
+    # UI отзывчив, сигналы воркера доставляются в главный поток (queued).
+    progress_dialog.exec()
 
     success = result['success']
     not_found = result['not_found']
-    if status_var:
-        status_var.set(f"Цены обновлены: {success} успешно, {not_found} не найдено")
+    if set_status:
+        set_status(f"Цены обновлены: {success} успешно, {not_found} не найдено")
 
     return success, not_found, True
 
 
 # ── Диалог пропуска предыдущего месяца ────────────────────────────
+
+
+class _MissingMonthDialog(QDialog):
+    """Диалог «Нет среза за {месяц}. Создать его сейчас?» (Qt).
+
+    choice: 'previous' (создать за прошлый месяц), 'current' (пропустить —
+    создать за текущий), 'cancel' (Отмена) или None (закрыт крестиком —
+    в tk то же самое трактуется как пропуск).
+    """
+
+    def __init__(self, parent, month_name):
+        super().__init__(parent)
+        self.choice = None
+        current_month = _MONTH_NAMES[datetime.now().month - 1]
+
+        self.setWindowTitle("Пропущен срез")
+        self.setWindowModality(Qt.ApplicationModal)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 15, 20, 12)
+        layout.setSpacing(8)
+
+        layout.addWidget(QLabel(f"Нет среза за {month_name}. Создать его сейчас?"))
+
+        hint = ui_kit.MutedLabel(
+            "(Сохранится текущее состояние портфеля с датой конца месяца.)")
+        hint.setWordWrap(True)
+        hint.setMaximumWidth(370)  # аналог wraplength=370 в tk
+        layout.addWidget(hint)
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
+        prev_btn = ui_kit.make_button(
+            f"Да, за {month_name}", 'success',
+            lambda: self._choose('previous'))
+        prev_btn.setMinimumWidth(160)  # ~width=20 символов в tk
+        cur_btn = ui_kit.make_button(
+            f"За текущий ({current_month})", 'info',
+            lambda: self._choose('current'))
+        cur_btn.setMinimumWidth(160)
+        cancel_btn = ui_kit.make_button(
+            "Отмена", 'danger', lambda: self._choose('cancel'))
+        cancel_btn.setMinimumWidth(100)  # ~width=12 символов в tk
+        buttons.addWidget(prev_btn)
+        buttons.addWidget(cur_btn)
+        buttons.addWidget(cancel_btn)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+    def _choose(self, value):
+        self.choice = value
+        self.accept()
 
 
 def _ask_missing_month_dialog(parent, month_name):
@@ -233,89 +322,26 @@ def _ask_missing_month_dialog(parent, month_name):
     Возвращает 'previous' (создать за прошлый месяц),
     'current' (пропустить — создать за текущий) или 'cancel' (отмена).
     """
-    current_month = _MONTH_NAMES[datetime.now().month - 1]
-
-    result = {'value': None}
-
-    dlg = tb.Toplevel(parent)
-    dlg.title("Пропущен срез")
-    dlg.resizable(False, False)
-    dlg.transient(parent)
-    dlg.grab_set()
-
-    tb.Label(
-        dlg,
-        text=f"Нет среза за {month_name}. Создать его сейчас?",
-        justify=tk.LEFT,
-    ).pack(fill=tk.X, padx=20, pady=(15, 5))
-
-    tb.Label(
-        dlg,
-        text="(Сохранится текущее состояние портфеля с датой конца месяца.)",
-        foreground="gray",
-        wraplength=370,
-        justify=tk.LEFT,
-    ).pack(fill=tk.X, padx=20)
-
-    btn_frame = tb.Frame(dlg)
-    btn_frame.pack(pady=12)
-
-    def on_previous():
-        result['value'] = 'previous'
-        dlg.destroy()
-
-    def on_current():
-        result['value'] = 'current'
-        dlg.destroy()
-
-    def on_cancel():
-        result['value'] = 'cancel'
-        dlg.destroy()
-
-    tb.Button(
-        btn_frame,
-        text=f"Да, за {month_name}",
-        command=on_previous,
-        bootstyle="success",
-        width=20,
-    ).pack(side=tk.LEFT, padx=5)
-
-    tb.Button(
-        btn_frame,
-        text=f"За текущий ({current_month})",
-        command=on_current,
-        bootstyle="info",
-        width=20,
-    ).pack(side=tk.LEFT, padx=5)
-
-    tb.Button(
-        btn_frame,
-        text="Отмена",
-        command=on_cancel,
-        bootstyle="danger",
-        width=12,
-    ).pack(side=tk.LEFT, padx=5)
-
-    dlg.wait_window()
-    return result['value']
+    dialog = _MissingMonthDialog(parent, month_name)
+    dialog.exec()
+    return dialog.choice
 
 
 # ── Основная функция ──────────────────────────────────────────────
 
-def save_snapshot_full(parent, status_var=None):
+def save_snapshot_full(parent, set_status=None):
     """
     Проверить актуальность данных, обновить если нужно, сохранить срез.
 
     Args:
-        parent: родительское окно для диалогов.
-        status_var: tk.StringVar для статуса (опционально).
+        parent: родительский виджет Qt для диалогов.
+        set_status: вызываемый статус-колбэк text -> None (опционально;
+                    в tk передавали tk.StringVar — здесь callable).
 
     Returns:
         (accounts_count, total_portfolio) при успехе,
         None если отменено пользователем.
     """
-    import tkinter as tk
-
     # 0) Проверка пропущенного предыдущего месяца
     today = datetime.now().date()
     prev_year = today.year - 1 if today.month == 1 else today.year
@@ -338,16 +364,16 @@ def save_snapshot_full(parent, status_var=None):
         assets_date = get_assets_update_date()
         if _is_stale(assets_date):
             date_display = assets_date[:10] if assets_date else "никогда"
-            if not messagebox.askyesno(
+            if QMessageBox.question(
+                parent,
                 "Устаревшие цены",
                 f"Цены активов не обновлялись более {STALE_DAYS} дней\n"
                 f"(последнее обновление: {date_display}).\n\n"
                 f"Обновить цены перед сохранением среза?",
-                parent=parent,
-            ):
+            ) != QMessageBox.Yes:
                 return None
 
-            _refresh_prices_with_progress(parent, status_var)
+            _refresh_prices_with_progress(parent, set_status)
             # Обновить таблицу активов сразу после обновления цен
             if hasattr(parent, 'refresh'):
                 try:
@@ -377,18 +403,18 @@ def save_snapshot_full(parent, status_var=None):
             display_month_name = _MONTH_NAMES[datetime.now().month - 1]
             display_ym = datetime.now().strftime("%Y-%m")
 
-        messagebox.showinfo(
+        QMessageBox.information(
+            parent,
             "Успех",
             f"Срез на {display_month_name} сохранён\n"
             f"Счетов: {accounts_count}\n"
             f"Итого портфель: {total_portfolio:.2f} ₽",
-            parent=parent,
         )
 
-        if status_var:
-            status_var.set(f"Срез на {display_ym}: {accounts_count} счетов, {total_portfolio:.2f} ₽")
+        if set_status:
+            set_status(f"Срез на {display_ym}: {accounts_count} счетов, {total_portfolio:.2f} ₽")
 
         return accounts_count, total_portfolio
     except Exception as e:
-        messagebox.showerror("Ошибка", f"Не удалось сохранить срез: {e}", parent=parent)
+        QMessageBox.critical(parent, "Ошибка", f"Не удалось сохранить срез: {e}")
         return None

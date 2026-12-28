@@ -1,0 +1,41 @@
+{
+    "name": "dark",
+    "comment": "Тёмная тема ФинРост. Значения сверены с макетом www/finrost_ui_preview.html (вариант B): фон #24272e, панели #2d313a, активный пункт и primary-кнопка — бирюзовые #22c1ae, текст на акценте тёмный #0d2430. Финально сверяется на реальных окнах.",
+    "colors": {
+        "bg": "#24272e",
+        "surface": "#2d313a",
+        "surface_2": "#31363f",
+        "border": "#3d434e",
+        "text": "#e6ebf3",
+        "text_2": "#8d9aac",
+        "accent": "#22c1ae",
+        "accent_strong": "#7fd6a3",
+        "accent_soft": "#23402f",
+        "on_accent": "#0d2430",
+        "danger": "#f0948e",
+        "danger_soft": "#4a2422",
+        "warning": "#e8c76a",
+        "warning_text": "#e8c76a",
+        "warning_soft": "#453a1c",
+        "warning_hover": "#3a2f14",
+        "info": "#7fb4ea",
+        "info_soft": "#2a3b52",
+        "purple": "#a78bfa",
+        "sidebar": "#2d313a",
+        "sidebar_border": "#3a3f49",
+        "sidebar_text": "#b8c2d2",
+        "sidebar_hover": "#3a4049",
+        "sidebar_active": "#22c1ae",
+        "sidebar_active_text": "#0d2430",
+        "sidebar_title": "#dfe5ee",
+        "sidebar_subtitle": "#8d9aac"
+    },
+    "fonts": {
+        "family": "Segoe UI",
+        "base": 10,
+        "small": 9,
+        "title": 16,
+        "metric": 22,
+        "display": 12
+    }
+}

@@ -1,0 +1,630 @@
+/* =========================================================
+   FinRost QSS — базовый шаблон для всех тем.
+
+   Файл НЕ применяется напрямую: ui_theme_qt.py читает themes/<имя>.json
+   и подставляет значения плейсхолдеров (префикс-символ + имя токена;
+   генерация при запуске).
+   Правки структуры — только здесь; правки цветов — только в JSON тем.
+   Проверка рендера: tools/dump_qss.py — после подстановки префикс-символ
+   не должен остаться нигде (проверка строга по всему тексту, включая
+   комментарии), иначе утилита завершится с кодом 1.
+
+   Цветовые токены (из секции "colors" JSON-темы):
+       @bg @surface @surface_2 @border @text @text_2
+       @accent @accent_strong @accent_soft @on_accent
+       @danger @danger_soft @warning @warning_text
+       @warning_soft @warning_hover @info @info_soft @purple
+       @sidebar @sidebar_border @sidebar_text @sidebar_hover
+       @sidebar_active @sidebar_active_text
+       @sidebar_title @sidebar_subtitle
+   Шрифтовые токены (из секции "fonts", подставляются с единицей pt):
+       @base_pt @small_pt @title_pt @metric_pt @display_pt
+   ========================================================= */
+
+/* 1. Базовое: фон приложения, диалогов, общий шрифт-кегль */
+
+QMainWindow, QDialog, QMessageBox {
+    background-color: @bg;
+}
+
+QWidget {
+    color: @text;
+    font-size: @base_pt;
+}
+
+/* 2. Контейнеры: рабочая область, сайдбар, топбар, карточки */
+
+QFrame#appRoot {
+    background-color: @bg;
+}
+
+QFrame#sidebar {
+    background-color: @sidebar;
+    border-right: 1px solid @sidebar_border;
+}
+
+QFrame#sidebarEdge {
+    background-color: @sidebar_border;
+}
+
+QFrame#topbar {
+    background-color: @surface;
+    border-bottom: 1px solid @border;
+}
+
+QFrame#card {
+    background-color: @surface;
+    border: 1px solid @border;
+    border-radius: 8px;
+}
+
+/* Заголовок внутри карточки (аналог LabelFrame text в tk): «Снимки (2)» */
+QLabel#cardTitle {
+    font-weight: bold;
+    font-size: @base_pt;
+    color: @text;
+}
+
+/* 3. Сайдбар: логотип, пункты меню (checkable, активный — бирюзовый) */
+
+QLabel#sidebarTitle {
+    color: @sidebar_title;
+    font-size: @title_pt;
+    font-weight: bold;
+}
+
+QLabel#sidebarSubtitle {
+    color: @sidebar_subtitle;
+    font-size: @small_pt;
+}
+
+QPushButton#navBtn {
+    background-color: @sidebar;
+    color: @sidebar_text;
+    text-align: left;
+    border: none;
+    border-left: 3px solid @sidebar;
+    border-radius: 0;
+    padding: 10px 12px;
+    font-weight: bold;
+    font-size: @base_pt;
+}
+
+QPushButton#navBtn:hover {
+    background-color: @sidebar_hover;
+    color: @sidebar_active;
+}
+
+QPushButton#navBtn:checked {
+    background-color: @sidebar_active;
+    color: @sidebar_active_text;
+    border-left: 3px solid @sidebar_active_text;
+}
+
+QPushButton#navBtn:checked:hover {
+    background-color: @sidebar_active;
+    color: @sidebar_active_text;
+}
+
+QPushButton#navBtn:disabled {
+    background-color: @sidebar;
+    color: @sidebar_border;
+}
+
+/* 4. Кнопки: базовая + варианты (variant), :disabled
+
+   Вариант задаётся динамическим свойством: widget.setProperty('variant', 'primary').
+   При смене свойства обязателен repolish (см. ui_kit.set_variant). */
+
+QPushButton {
+    background-color: @surface;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: @base_pt;
+}
+
+QPushButton:hover    { background-color: @surface_2; }
+QPushButton:pressed  { background-color: @surface_2; }
+QPushButton:disabled { color: @text_2; border-color: @border; background-color: @surface_2; }
+
+QPushButton[variant="primary"] {
+    background-color: @accent;
+    color: @on_accent;
+    border: none;
+    font-weight: bold;
+}
+QPushButton[variant="primary"]:hover   { background-color: @accent_strong; }
+QPushButton[variant="primary"]:pressed { background-color: @accent_strong; }
+
+QPushButton[variant="success"] {
+    background-color: @accent_strong;
+    color: @on_accent;
+    border: none;
+    font-weight: bold;
+}
+QPushButton[variant="success"]:hover   { background-color: @accent; }
+QPushButton[variant="success"]:pressed { background-color: @accent; }
+
+QPushButton[variant="info"] {
+    background-color: @surface;
+    color: @info;
+    border: 1px solid @info;
+    font-weight: bold;
+}
+QPushButton[variant="info"]:hover { background-color: @info_soft; }
+
+QPushButton[variant="warning"] {
+    background-color: @warning_soft;
+    color: @warning_text;
+    border: 1px solid @warning;
+    font-weight: bold;
+}
+QPushButton[variant="warning"]:hover { background-color: @warning_hover; }
+
+QPushButton[variant="danger"] {
+    background-color: @surface;
+    color: @danger;
+    border: 1px solid @danger;
+    font-weight: bold;
+}
+QPushButton[variant="danger"]:hover { background-color: @danger_soft; }
+
+QPushButton[variant="secondary"] {
+    background-color: @surface;
+    color: @text;
+    border: 1px solid @border;
+    font-weight: bold;
+}
+QPushButton[variant="secondary"]:hover { background-color: @surface_2; }
+
+/* Серое состояние для всех вариантов (после rules :hover — побеждает по специфичности) */
+QPushButton[variant="primary"]:disabled,
+QPushButton[variant="success"]:disabled {
+    background-color: @surface_2;
+    color: @text_2;
+    border: 1px solid @border;
+}
+QPushButton[variant="info"]:disabled,
+QPushButton[variant="warning"]:disabled,
+QPushButton[variant="danger"]:disabled,
+QPushButton[variant="secondary"]:disabled {
+    background-color: @surface_2;
+    color: @text_2;
+    border: 1px solid @border;
+}
+
+/* 5. Поля ввода: QLineEdit, QComboBox (+popup), QSpinBox, QDateEdit, QTextEdit */
+
+QLineEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QTextEdit, QPlainTextEdit {
+    background-color: @surface;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 6px;
+    padding: 5px 8px;
+    selection-background-color: @accent_soft;
+    selection-color: @text;
+}
+
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus,
+QDateEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {
+    border-color: @accent;
+}
+
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled,
+QDateEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled {
+    background-color: @surface_2;
+    color: @text_2;
+}
+
+QComboBox {
+    background-color: @surface;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 6px;
+    padding: 5px 8px;
+}
+
+QComboBox:focus     { border-color: @accent; }
+QComboBox:disabled  { background-color: @surface_2; color: @text_2; }
+
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 22px;
+    border: none;
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
+}
+
+/* Стрелка «вниз» рисуется рамками (без внешних картинок) */
+QComboBox::down-arrow, QDateEdit::down-arrow {
+    width: 0;
+    height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid @text_2;
+    margin-top: 2px;
+}
+
+/* Выпадающий список комбобокса */
+QComboBox QAbstractItemView {
+    background-color: @surface;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 6px;
+    padding: 4px;
+    outline: none;
+    selection-background-color: @accent_soft;
+    selection-color: @text;
+}
+
+QComboBox QAbstractItemView::item {
+    padding: 5px 8px;
+    border-radius: 4px;
+}
+
+/* Кнопки спинбокса */
+QSpinBox::up-button, QDoubleSpinBox::up-button {
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 18px;
+    background-color: @surface_2;
+    border-left: 1px solid @border;
+    border-top-right-radius: 6px;
+}
+
+QSpinBox::down-button, QDoubleSpinBox::down-button {
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 18px;
+    background-color: @surface_2;
+    border-left: 1px solid @border;
+    border-bottom-right-radius: 6px;
+}
+
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {
+    background-color: @accent_soft;
+}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+    width: 0;
+    height: 0;
+    border-left: 3px solid transparent;
+    border-right: 3px solid transparent;
+    border-bottom: 4px solid @text_2;
+}
+
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+    width: 0;
+    height: 0;
+    border-left: 3px solid transparent;
+    border-right: 3px solid transparent;
+    border-top: 4px solid @text_2;
+}
+
+/* 6. Флажки и радио: ::indicator
+
+   Без внешних картинок-иконок: checked = залитый акцентом (flat-вид). */
+
+QCheckBox, QRadioButton {
+    background: transparent;
+    color: @text;
+    spacing: 8px;
+}
+
+QCheckBox:disabled, QRadioButton:disabled {
+    color: @text_2;
+}
+
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 16px;
+    height: 16px;
+}
+
+QCheckBox::indicator {
+    border: 1px solid @border;
+    border-radius: 4px;
+    background-color: @surface;
+}
+
+QCheckBox::indicator:hover {
+    border-color: @accent;
+}
+
+QCheckBox::indicator:checked {
+    background-color: @accent;
+    border-color: @accent;
+}
+
+QCheckBox::indicator:disabled {
+    background-color: @surface_2;
+    border-color: @border;
+}
+
+QRadioButton::indicator {
+    border: 1px solid @border;
+    border-radius: 9px;
+    background-color: @surface;
+}
+
+QRadioButton::indicator:hover {
+    border-color: @accent;
+}
+
+QRadioButton::indicator:checked {
+    background-color: @accent;
+    border-color: @accent;
+}
+
+QRadioButton::indicator:disabled {
+    background-color: @surface_2;
+    border-color: @border;
+}
+
+/* 7. Таблицы: QTableView, QHeaderView::section
+
+   Зебра — свойство alternate-background-color + view.setAlternatingRowColors(True).
+   ВАЖНО (проверено пиксель-тестами на Qt 6.12):
+   - селекторы ::item:alternate и ::item:hover ПОБЕЖДАЮТ BackgroundRole модели
+     и стирают цветные строки (прибыль/убыток) — поэтому не используем;
+   - свойство alternate-background-color, наоборот, УСТУПАЕТ BackgroundRole:
+     цветная строка перекрывает зебру (нужный приоритет, как reveal_row_colors);
+   - правило ::item допустимо только без фона и рамок: border-bottom на ::item
+     тоже переводит отрисовку ячеек на путь QSS и гасит BackgroundRole;
+   - выделение оформляется свойствами selection-background-color/selection-color
+     (пиксель-identично правилу ::item:selected — держим свойство, правил меньше). */
+
+QTableView {
+    background-color: @surface;
+    color: @text;
+    alternate-background-color: @surface_2;
+    gridline-color: @border;
+    border: 1px solid @border;
+    border-radius: 8px;
+    selection-background-color: @accent_soft;
+    selection-color: @text;
+    outline: none;
+}
+
+QTableView::item {
+    padding: 4px 8px;
+}
+
+QHeaderView {
+    background-color: @surface_2;
+    border: none;
+}
+
+QHeaderView::section {
+    background-color: @surface_2;
+    color: @text_2;
+    font-weight: bold;
+    font-size: @small_pt;
+    padding: 6px 8px;
+    border: none;
+    border-bottom: 1px solid @border;
+    border-right: 1px solid @border;
+}
+
+QHeaderView::section:hover {
+    color: @text;
+}
+
+QTableCornerButton::section {
+    background-color: @surface_2;
+    border: none;
+    border-bottom: 1px solid @border;
+    border-right: 1px solid @border;
+}
+
+/* 8. Вкладки: QTabWidget::pane, QTabBar::tab (:selected, :hover) */
+
+QTabWidget::pane {
+    border: 1px solid @border;
+    border-radius: 8px;
+    background-color: @bg;
+    top: -1px;
+}
+
+QTabBar {
+    qproperty-drawBase: 0;
+}
+
+QTabBar::tab {
+    background-color: @surface_2;
+    color: @text_2;
+    padding: 8px 16px;
+    border: 1px solid @border;
+    border-bottom: none;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    margin-right: 2px;
+}
+
+QTabBar::tab:hover:!selected {
+    background-color: @accent_soft;
+    color: @text;
+}
+
+QTabBar::tab:selected {
+    background-color: @surface;
+    color: @accent_strong;
+    font-weight: bold;
+}
+
+QTabBar::tab:disabled {
+    color: @text_2;
+    background-color: @surface_2;
+}
+
+/* 8b. Область прокрутки (вкладка «Хранилище»): фон вьюпорта и контента —
+   как у рабочей области. Без правила вьюпорт QScrollArea красится
+   светлым фоном Fusion-палитры и в тёмной теме даёт белую полосу. */
+
+QScrollArea,
+QScrollArea > QWidget,
+QScrollArea > QWidget > QWidget {
+    background-color: @bg;
+    border: none;
+}
+
+/* 9. Скроллбары: vertical/horizontal, handle, скрытые стрелки */
+
+QScrollBar:vertical {
+    background-color: @bg;
+    width: 12px;
+    margin: 0;
+    border: none;
+}
+
+QScrollBar::handle:vertical {
+    background-color: @border;
+    min-height: 30px;
+    border-radius: 5px;
+    margin: 2px;
+}
+
+QScrollBar::handle:vertical:hover   { background-color: @text_2; }
+QScrollBar::handle:vertical:pressed { background-color: @text_2; }
+
+QScrollBar:horizontal {
+    background-color: @bg;
+    height: 12px;
+    margin: 0;
+    border: none;
+}
+
+QScrollBar::handle:horizontal {
+    background-color: @border;
+    min-width: 30px;
+    border-radius: 5px;
+    margin: 2px;
+}
+
+QScrollBar::handle:horizontal:hover   { background-color: @text_2; }
+QScrollBar::handle:horizontal:pressed { background-color: @text_2; }
+
+/* Стрелки скрыты: add/sub-line нулевого размера */
+QScrollBar::add-line, QScrollBar::sub-line {
+    width: 0;
+    height: 0;
+    background: none;
+    border: none;
+}
+
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: none;
+}
+
+/* 10. Диалоги и QMessageBox (кнопки — min-width; spacing задаётся кодом в layout) */
+
+QDialogButtonBox QPushButton {
+    min-width: 88px;
+    padding: 6px 14px;
+}
+
+QMessageBox QPushButton {
+    min-width: 80px;
+}
+
+QMessageBox QLabel {
+    color: @text;
+}
+
+/* 11. Прогресс-бары: QProgressBar::chunk */
+
+QProgressBar {
+    background-color: @surface_2;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 6px;
+    text-align: center;
+    min-height: 18px;
+    font-size: @small_pt;
+}
+
+QProgressBar::chunk {
+    background-color: @accent;
+    border-radius: 5px;
+    margin: 1px;
+}
+
+/* 12. Меню: QMenu::item, QMenu::separator */
+
+QMenu {
+    background-color: @surface;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 8px;
+    padding: 4px;
+}
+
+QMenu::item {
+    background-color: transparent;
+    color: @text;
+    padding: 6px 24px 6px 12px;
+    border-radius: 4px;
+}
+
+QMenu::item:selected {
+    background-color: @accent_soft;
+    color: @text;
+}
+
+QMenu::item:disabled {
+    color: @text_2;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: @border;
+    margin: 4px 8px;
+}
+
+/* 13. Метрики и подписи: QLabel#metric, [metric=...], [class="muted"]
+
+   Свойства выставляются кодом: widget.setProperty('metric', 'success'),
+   widget.setProperty('class', 'muted') (см. ui_kit.MetricLabel/MutedLabel). */
+
+QLabel#pageTitle {
+    color: @text;
+    font-size: @title_pt;
+    font-weight: bold;
+}
+
+QLabel#metric {
+    color: @text;
+    font-size: @metric_pt;
+    font-weight: bold;
+}
+
+QLabel[metric="success"] {
+    color: @accent_strong;
+    font-size: @metric_pt;
+    font-weight: bold;
+}
+
+QLabel[metric="danger"] {
+    color: @danger;
+    font-size: @metric_pt;
+    font-weight: bold;
+}
+
+QLabel[metric="warning"] {
+    color: @warning_text;
+    font-size: @metric_pt;
+    font-weight: bold;
+}
+
+QLabel[metric="muted"],
+QLabel[class="muted"] {
+    color: @text_2;
+}
+
+QLabel[class="caption"] {
+    color: @text_2;
+    font-size: @small_pt;
+}

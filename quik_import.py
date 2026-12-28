@@ -9,6 +9,9 @@ update_portfolio дополнительно создаются/обновляю�
 
 Ключ дедупликации — номер заявки, хранится в notes в формате:
     QUIK №83165064679 11:03:55
+
+Диалоги предпросмотра заявок и выбора типа новых тикеров — PySide6
+(QDialog); логика разбора XLSX и импорта в transactions не зависит от UI.
 """
 
 import re
@@ -16,11 +19,13 @@ import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime
 
-import tkinter as tk
-import ttkbootstrap as tb
-from tkinter import messagebox
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
+                               QDialog, QDialogButtonBox, QGridLayout,
+                               QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+                               QVBoxLayout, QWidget)
 
-from calendar_utils import create_date_entry
+import ui_kit
+import ui_theme_qt
 from database import (
     get_connection, add_transaction_internal, get_currency_id,
     get_currency_code, compute_amount_in_account_currency,
@@ -548,18 +553,7 @@ def import_orders_as_transactions(orders, account_id, tx_date, type_map=None,
     return imported, skipped, new_tickers, stats
 
 
-def _center_over_parent(win, parent):
-    """Центрировать окно win над родительским parent."""
-    win.update_idletasks()
-    px, py = parent.winfo_rootx(), parent.winfo_rooty()
-    pw, ph = parent.winfo_width(), parent.winfo_height()
-    w, h = win.winfo_width(), win.winfo_height()
-    x = px + (pw - w) // 2
-    y = py + (ph - h) // 2
-    win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
-
-
-class NewTickerTypeDialog(tb.Toplevel):
+class NewTickerTypeDialog(QDialog):
     """Выбор типа инструмента для новых тикеров перед импортом.
 
     Параметры:
@@ -574,68 +568,66 @@ class NewTickerTypeDialog(tb.Toplevel):
     _TYPES = ('акция', 'облигация', 'etf')
     _LATER = '(не задан)'
 
-    def __init__(self, parent, tickers):
+    def __init__(self, parent=None, tickers=None):
         super().__init__(parent)
-        self.title("Новые инструменты — выбор типа")
-        self.resizable(False, False)
-        self.transient(parent.winfo_toplevel())
+        self.setWindowTitle("Новые инструменты — выбор типа")
         self.cancelled = True
         self.choices = {}
-        self._vars = {}
+        self._combos = {}
 
-        tb.Label(
-            self,
-            text=(
-                "Этих инструментов нет в реестре тикеров. Тип предугадан по секции "
-                "биржи в названии — проверьте и при необходимости измените.\n"
-                "Можно оставить «(не задан)» и заполнить позже: Настройки → Тикеры."
-            ),
-            foreground='gray', justify=tk.LEFT,
-        ).pack(fill=tk.X, padx=10, pady=(10, 5))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(6)
 
-        frame = tb.Frame(self)
-        frame.pack(fill=tk.BOTH, expand=True, padx=10)
+        desc = ui_kit.MutedLabel(
+            "Этих инструментов нет в реестре тикеров. Тип предугадан по секции "
+            "биржи в названии — проверьте и при необходимости измените.\n"
+            "Можно оставить «(не задан)» и заполнить позже: Настройки → Тикеры."
+        )
+        desc.setWordWrap(True)
+        layout.addWidget(desc)
 
-        tb.Label(frame, text="Код", bootstyle='primary').grid(
-            row=0, column=0, sticky=tk.W, padx=5)
-        tb.Label(frame, text="Инструмент", bootstyle='primary').grid(
-            row=0, column=1, sticky=tk.W, padx=5)
-        tb.Label(frame, text="Тип", bootstyle='primary').grid(
-            row=0, column=2, sticky=tk.W, padx=5)
+        frame = QWidget()
+        grid = QGridLayout(frame)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(4)
+        grid.addWidget(QLabel("Код"), 0, 0)
+        grid.addWidget(QLabel("Инструмент"), 0, 1)
+        grid.addWidget(QLabel("Тип"), 0, 2)
 
-        values = self._TYPES + (self._LATER,)
-        for i, t in enumerate(tickers, start=1):
-            tb.Label(frame, text=t['isin']).grid(
-                row=i, column=0, sticky=tk.W, padx=5, pady=2)
-            tb.Label(frame, text=t['name']).grid(
-                row=i, column=1, sticky=tk.W, padx=5, pady=2)
+        values = list(self._TYPES) + [self._LATER]
+        for i, t in enumerate(tickers or [], start=1):
+            grid.addWidget(QLabel(t['isin']), i, 0)
+            grid.addWidget(QLabel(t['name']), i, 1)
             guess = t.get('guess') or ''
-            var = tk.StringVar(
-                value=guess if guess in self._TYPES else self._LATER)
-            self._vars[t['isin']] = var
-            tb.Combobox(frame, textvariable=var, values=values, width=12,
-                        state='readonly').grid(
-                row=i, column=2, sticky=tk.W, padx=5, pady=2)
+            combo = QComboBox()
+            combo.addItems(values)
+            combo.setCurrentText(
+                guess if guess in self._TYPES else self._LATER)
+            combo.setMinimumWidth(110)  # width=12 в tk
+            self._combos[t['isin']] = combo
+            grid.addWidget(combo, i, 2)
+        grid.setColumnStretch(1, 1)
+        layout.addWidget(frame)
 
-        bottom = tb.Frame(self, padding=(10, 5, 10, 10))
-        bottom.pack(fill=tk.X)
-        tb.Button(bottom, text="Подтвердить", command=self._ok,
-                  bootstyle='primary').pack(side=tk.RIGHT, padx=(10, 0))
-        tb.Button(bottom, text="Отмена", command=self.destroy,
-                  bootstyle='secondary').pack(side=tk.RIGHT)
-
-        self.grab_set()
-        _center_over_parent(self, parent)
+        layout.addWidget(
+            ui_kit.make_button_box([
+                ('Подтвердить', 'primary', self._ok,
+                 QDialogButtonBox.AcceptRole),
+                ('Отмена', 'secondary', self.reject,
+                 QDialogButtonBox.RejectRole),
+            ]))
 
     def _ok(self):
         self.cancelled = False
-        for isin, var in self._vars.items():
-            t = var.get()
+        for isin, combo in self._combos.items():
+            t = combo.currentText()
             self.choices[isin] = '' if t == self._LATER else t
-        self.destroy()
+        self.accept()
 
 
-class QuikImportDialog(tb.Toplevel):
+class QuikImportDialog(QDialog):
     """Окно предпросмотра заявок QUIK с выбором и импортом в transactions.
 
     Параметры:
@@ -650,34 +642,37 @@ class QuikImportDialog(tb.Toplevel):
     _CHECKED = '☑'
     _UNCHECKED = '☐'
 
-    def __init__(self, parent, orders, accounts, default_account_id=None,
-                 on_done=None):
+    def __init__(self, parent=None, orders=None, accounts=None,
+                 default_account_id=None, on_done=None):
         super().__init__(parent)
-        self.title("Импорт заявок QUIK")
-        self.resizable(True, True)
-        self.transient(parent.winfo_toplevel())
-        self.orders = orders
-        self.accounts = accounts
+        self.setWindowTitle("Импорт заявок QUIK")
+        self.resize(1160, 520)
+        self.orders = orders or []
+        self.accounts = accounts or []
         self.default_account_id = default_account_id
         self.on_done = on_done
-        self._checked = {}   # iid → bool
+        self._checked = {}   # индекс заявки → bool
         self._imported_numbers = find_imported_numbers(
-            [o['number'] for o in orders]
+            [o['number'] for o in self.orders]
         )
 
         self._create_ui()
 
-        self.grab_set()
-        _center_over_parent(self, parent)
-
     # ─── UI ────────────────────────────────────────────────────────
 
     def _create_ui(self):
-        # Верх: счёт и дата
-        top = tb.Frame(self, padding=(10, 10, 10, 5))
-        top.pack(fill=tk.X)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(6)
 
-        tb.Label(top, text="Счёт:").grid(row=0, column=0, sticky=tk.W, padx=(0, 5))
+        # Верх: счёт и дата
+        top = QWidget()
+        grid = QGridLayout(top)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(6)
+        grid.setVerticalSpacing(6)
+
+        grid.addWidget(QLabel("Счёт:"), 0, 0)
         self._account_map = {}
         values = []
         default_display = ''
@@ -687,117 +682,138 @@ class QuikImportDialog(tb.Toplevel):
                 display += f" · {acc['account_number']}"
             values.append(display)
             self._account_map[display] = acc['id']
-            if self.default_account_id is not None and acc['id'] == self.default_account_id:
+            if (self.default_account_id is not None
+                    and acc['id'] == self.default_account_id):
                 default_display = display
         if not default_display and values:
             default_display = values[0]
-        self.account_var = tk.StringVar(value=default_display)
-        self.account_combo = tb.Combobox(
-            top, textvariable=self.account_var, values=values,
-            state="readonly", width=30,
-        )
-        self.account_combo.grid(row=0, column=1, sticky=tk.W, padx=(0, 15))
+        self.account_combo = QComboBox()
+        self.account_combo.setMinimumWidth(240)  # width=30 в tk
+        self.account_combo.addItems(values)
+        if default_display:
+            self.account_combo.setCurrentText(default_display)
+        grid.addWidget(self.account_combo, 0, 1)
 
-        tb.Label(top, text="Дата сделки:").grid(row=0, column=2, sticky=tk.W, padx=(0, 5))
-        self.date_entry = create_date_entry(top, initial_date=datetime.now(), width=14)
-        self.date_entry.grid(row=0, column=3, sticky=tk.W)
+        grid.addWidget(QLabel("Дата сделки:"), 0, 2)
+        self.date_edit = ui_kit.make_date_edit(datetime.now())
+        self.date_edit.setMinimumWidth(110)
+        grid.addWidget(self.date_edit, 0, 3)
 
-        self.apply_var = tk.BooleanVar(value=True)
-        tb.Checkbutton(
-            top, text="Изменять активы и баланс счёта",
-            variable=self.apply_var,
-        ).grid(row=1, column=0, columnspan=4, sticky=tk.W, pady=(5, 0))
+        self.apply_check = QCheckBox("Изменять активы и баланс счёта")
+        self.apply_check.setChecked(True)
+        grid.addWidget(self.apply_check, 1, 0, 1, 4)
+        grid.setColumnStretch(1, 1)
+        layout.addWidget(top)
 
         # Таблица заявок
-        columns = ('mark', 'number', 'isin', 'name', 'operation',
-                   'price', 'qty', 'filled', 'volume', 'time', 'status')
-        headers = ('', 'Номер', 'Код', 'Инструмент', 'Операция',
-                   'Цена', 'Кол-во', 'Исполнено', 'Объём', 'Время',
-                   'Состояние')
+        columns = [
+            {'header': '', 'key': 'mark'},
+            {'header': 'Номер', 'key': 'number'},
+            {'header': 'Код', 'key': 'isin'},
+            {'header': 'Инструмент', 'key': 'name'},
+            {'header': 'Операция', 'key': 'operation'},
+            {'header': 'Цена', 'key': 'price', 'align': 'right'},
+            {'header': 'Кол-во', 'key': 'qty', 'align': 'right'},
+            {'header': 'Исполнено', 'key': 'filled', 'align': 'right'},
+            {'header': 'Объём', 'key': 'volume', 'align': 'right'},
+            {'header': 'Время', 'key': 'time'},
+            {'header': 'Состояние', 'key': 'status'},
+        ]
+        self.model = ui_kit.TableModel(columns, row_colors=self._row_colors)
+        self.table = ui_kit.make_table(self.model)
+        # Предпросмотр: без сортировки (порядок как в файле) и без выделения
+        # (selectmode='none' в tk) — клик по строке переключает галочку.
+        self.table.setSortingEnabled(False)
+        self.table.setSelectionMode(QAbstractItemView.NoSelection)
+
         widths = (36, 130, 120, 200, 80, 70, 65, 90, 90, 70, 90)
-        from table_utils import apply_zebra
-        self.tree = tb.Treeview(self, columns=columns, show='headings',
-                                height=min(14, max(6, len(self.orders))),
-                                selectmode='none')
-        for col, head, width in zip(columns, headers, widths):
-            anchor = tk.E if col in ('price', 'qty', 'filled', 'volume') else tk.W
-            self.tree.heading(col, text=head)
-            self.tree.column(col, width=width, anchor=anchor,
-                             stretch=(col == 'name'))
-        vsb = tb.Scrollbar(self, orient=tk.VERTICAL, command=self.tree.yview)
-        self.tree.configure(yscrollcommand=vsb.set)
-        self.tree.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
-        vsb.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 10), pady=5)
+        header = self.table.horizontalHeader()
+        header.setStretchLastSection(False)
+        for i, width in enumerate(widths):
+            self.table.setColumnWidth(i, width)
+        # В tk тянулась колонка «Инструмент» (stretch=True только у name)
+        header.setSectionResizeMode(3, QHeaderView.Stretch)
 
-        self.tree.tag_configure('dup', foreground='gray')
+        # clicked(QModelIndex) — сигнал QAbstractItemView (у QTableView
+        # нет cellClicked из QTableWidget).
+        self.table.clicked.connect(self._on_cell_clicked)
+        layout.addWidget(self.table, 1)
 
+        rows = []
         for i, o in enumerate(self.orders):
             is_dup = o['number'] in self._imported_numbers
             default_on = (not is_dup and self._is_executed(o))
-            self._checked[str(i)] = default_on
-            self.tree.insert('', tk.END, iid=str(i), tags=('dup',) if is_dup else (), values=(
-                self._CHECKED if default_on else self._UNCHECKED,
-                o['number'],
-                o['isin'],
-                o['name'],
-                'Покупка' if o['operation'] == 'покупка' else 'Продажа',
-                f"{o['price']:.2f}" if o['price'] is not None else '',
-                f"{o['qty']:g}" if o['qty'] is not None else '',
-                f"{o['filled']:g}" if o.get('filled') is not None else '',
-                f"{o['volume']:.2f}" if o['volume'] is not None else '',
-                o['time'],
-                o['status'] + (' · уже импортирована' if is_dup else ''),
-            ))
+            self._checked[i] = default_on
+            rows.append({
+                'idx': i,
+                'dup': is_dup,
+                'mark': self._CHECKED if default_on else self._UNCHECKED,
+                'number': o['number'],
+                'isin': o['isin'],
+                'name': o['name'],
+                'operation': 'Покупка' if o['operation'] == 'покупка' else 'Продажа',
+                'price': f"{o['price']:.2f}" if o['price'] is not None else '',
+                'qty': f"{o['qty']:g}" if o['qty'] is not None else '',
+                'filled': f"{o['filled']:g}" if o.get('filled') is not None else '',
+                'volume': f"{o['volume']:.2f}" if o['volume'] is not None else '',
+                'time': o['time'],
+                'status': o['status'] + (' · уже импортирована' if is_dup else ''),
+            })
+        self.model.set_rows(rows)
 
-        self.tree.bind('<ButtonRelease-1>', self._on_row_click)
-        self.tree.bind('<space>', self._on_space)
-        apply_zebra(self.tree)
-
-        # Низ: кнопки
-        bottom = tb.Frame(self, padding=(10, 5, 10, 10))
-        bottom.pack(fill=tk.X)
-        tb.Button(
-            bottom, text="Отметить все исполненные",
-            command=self._check_all_executed, bootstyle="secondary-outline",
-        ).pack(side=tk.LEFT)
-        self.import_btn = tb.Button(
-            bottom, text="Импорт", command=self._do_import,
-            bootstyle="primary",
-        )
-        self.import_btn.pack(side=tk.RIGHT, padx=(10, 0))
-        tb.Button(
-            bottom, text="Отмена", command=self.destroy, bootstyle="secondary",
-        ).pack(side=tk.RIGHT)
+        # Низ: вспомогательная кнопка слева, стандартный набор справа
+        bottom = QHBoxLayout()
+        bottom.addWidget(ui_kit.make_button(
+            'Отметить все исполненные', 'secondary', self._check_all_executed))
+        bottom.addStretch(1)
+        bottom.addWidget(ui_kit.make_button_box([
+            ('Импорт', 'primary', self._do_import,
+             QDialogButtonBox.AcceptRole),
+            ('Отмена', 'secondary', self.reject,
+             QDialogButtonBox.RejectRole),
+        ]))
+        layout.addLayout(bottom)
 
     # ─── События таблицы ───────────────────────────────────────────
 
-    def _on_row_click(self, event):
-        iid = self.tree.identify_row(event.y)
-        if iid:
-            self._toggle(iid)
+    def _row_colors(self, row, index):
+        """Дубли ранее импортированных заявок — приглушённым (tag 'dup' в tk).
 
-    def _on_space(self, _event):
-        # Space без выделения (selectmode='none') — неактивно; клик основной
-        return 'break'
+        Цвет читается в момент отрисовки: после смены темы repolish
+        перерисует таблицу уже в палитре новой темы.
+        """
+        if row.get('dup'):
+            return None, ui_theme_qt.TEXT_2
+        return None
 
-    def _toggle(self, iid):
-        if 'dup' in self.tree.item(iid, 'tags'):
+    def _on_cell_clicked(self, index):
+        """Клик по строке — переключить галочку (дубли не переключаются)."""
+        row = index.row()
+        if row < 0 or row >= len(self.model.rows):
             return
-        self._checked[iid] = not self._checked.get(iid, False)
-        values = list(self.tree.item(iid, 'values'))
-        values[0] = self._CHECKED if self._checked[iid] else self._UNCHECKED
-        self.tree.item(iid, values=values)
+        if self.model.rows[row].get('dup'):
+            return
+        self._toggle(row)
+
+    def _toggle(self, row):
+        data = self.model.rows[row]
+        on = not self._checked.get(data['idx'], False)
+        self._checked[data['idx']] = on
+        data['mark'] = self._CHECKED if on else self._UNCHECKED
+        self.model.dataChanged.emit(self.model.index(row, 0),
+                                    self.model.index(row, 0))
 
     def _check_all_executed(self):
-        for i, o in enumerate(self.orders):
-            iid = str(i)
-            if 'dup' in self.tree.item(iid, 'tags'):
+        for row, data in enumerate(self.model.rows):
+            if data.get('dup'):
                 continue
-            on = self._is_executed(o)
-            self._checked[iid] = on
-            values = list(self.tree.item(iid, 'values'))
-            values[0] = self._CHECKED if on else self._UNCHECKED
-            self.tree.item(iid, values=values)
+            on = self._is_executed(self.orders[data['idx']])
+            self._checked[data['idx']] = on
+            data['mark'] = self._CHECKED if on else self._UNCHECKED
+        if self.model.rowCount():
+            self.model.dataChanged.emit(
+                self.model.index(0, 0),
+                self.model.index(self.model.rowCount() - 1, 0))
 
     @staticmethod
     def _is_executed(o):
@@ -811,20 +827,17 @@ class QuikImportDialog(tb.Toplevel):
     # ─── Импорт ────────────────────────────────────────────────────
 
     def _do_import(self):
-        account_id = self._account_map.get(self.account_var.get())
+        account_id = self._account_map.get(self.account_combo.currentText())
         if not account_id:
-            messagebox.showwarning("Счёт не выбран",
-                                   "Выберите счёт для импорта.", parent=self)
+            QMessageBox.warning(self, 'Счёт не выбран',
+                                "Выберите счёт для импорта.")
             return
 
-        selected = [
-            self.orders[int(iid)]
-            for iid, on in self._checked.items() if on
-        ]
+        selected = [self.orders[i] for i in sorted(self._checked)
+                    if self._checked[i]]
         if not selected:
-            messagebox.showwarning(
-                "Нет заявок", "Отметьте галочками заявки для импорта.",
-                parent=self,
+            QMessageBox.warning(
+                self, 'Нет заявок', "Отметьте галочками заявки для импорта.",
             )
             return
 
@@ -851,25 +864,23 @@ class QuikImportDialog(tb.Toplevel):
 
         if new_ticker_rows:
             dlg = NewTickerTypeDialog(self, new_ticker_rows)
-            self.wait_window(dlg)
-            self.grab_set()
+            dlg.exec()
             if dlg.cancelled:
                 return
             type_map = dlg.choices
 
-        tx_date = self.date_entry.get_date().strftime("%Y-%m-%d")
+        tx_date = self.date_edit.date().toString("yyyy-MM-dd")
         try:
             imported, skipped, new_tickers, stats = import_orders_as_transactions(
                 selected, account_id, tx_date, type_map=type_map,
-                update_portfolio=self.apply_var.get(),
+                update_portfolio=self.apply_check.isChecked(),
             )
         except Exception as e:
-            messagebox.showerror(
-                "Ошибка импорта", f"Не удалось импортировать заявки:\n{e}",
-                parent=self,
+            QMessageBox.critical(
+                self, 'Ошибка импорта', f"Не удалось импортировать заявки:\n{e}",
             )
             return
 
-        self.destroy()
+        self.accept()
         if self.on_done:
             self.on_done(imported, skipped, new_tickers, stats)

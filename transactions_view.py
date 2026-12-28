@@ -1,12 +1,22 @@
-import tkinter as tk
-import ttkbootstrap as tb
-from tkinter import messagebox
-from database import get_all_transactions, get_transactions_count, get_transaction_years, delete_transaction
-from datetime import datetime
-import math
-from table_utils import apply_zebra
-import ui_theme
+"""Раздел «Транзакции» (Qt / PySide6).
 
+Перенос transactions_view.py (tkinter): фильтры год/месяц/тип + «Сбросить»,
+таблица истории операций, пагинация ◀/▶ с блокировкой на границах, удаление
+с подтверждением (тексты и правила — как в tk-версии).
+
+Цвет строк по типу операции — через ForegroundRole модели (палитра читается
+на лету, переживает смену темы); зебра остаётся под цветным текстом.
+"""
+
+import math
+
+from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QMessageBox,
+                               QVBoxLayout, QWidget)
+
+import ui_kit
+import ui_theme_qt
+from database import (delete_transaction, get_all_transactions,
+                      get_transaction_years, get_transactions_count)
 
 _TYPE_DISPLAY = {
     'пополнение': 'Пополнение',
@@ -34,29 +44,29 @@ _MONTH_DISPLAY = {
     'Сентябрь': 9, 'Октябрь': 10, 'Ноябрь': 11, 'Декабрь': 12,
 }
 
-_TYPE_COLORS = {
-    'пополнение': ui_theme.ACCENT_STRONG,
-    'списание': ui_theme.DANGER,
-    'покупка': ui_theme.INFO,
-    'продажа': ui_theme.ACCENT_STRONG,
-    'купон': ui_theme.PURPLE,
-    'дивиденд': ui_theme.PURPLE,
-}
-
-_TYPE_TAGS = {
-    'пополнение': 'tx_deposit',
-    'списание': 'tx_withdrawal',
-    'покупка': 'tx_purchase',
-    'продажа': 'tx_sale',
-    'купон': 'tx_coupon',
-    'дивиденд': 'tx_dividend',
+# Тип операции -> токен палитры (ForegroundRole строк).
+_TYPE_COLOR_TOKENS = {
+    'пополнение': 'accent_strong',
+    'списание': 'danger',
+    'покупка': 'info',
+    'продажа': 'accent_strong',
+    'купон': 'purple',
+    'дивиденд': 'purple',
 }
 
 
-class TransactionsView(tb.Frame):
-    """Вкладка 'Транзакции' — история всех операций."""
+def _row_colors(row, index):
+    """Цвет текста по типу операции; None — оставить как есть (зебра)."""
+    token = _TYPE_COLOR_TOKENS.get(row['tx_type'])
+    if token is None:
+        return None
+    return None, ui_theme_qt.colors()[token]
 
-    def __init__(self, parent, controller=None):
+
+class TransactionsView(QWidget):
+    """Вкладка «Транзакции» — история всех операций."""
+
+    def __init__(self, parent=None, controller=None):
         super().__init__(parent)
         self.controller = controller
         self.current_page = 1
@@ -66,244 +76,198 @@ class TransactionsView(tb.Frame):
         self._create_ui()
         self.refresh()
 
-    # ─── UI ──────────────────────────────────────────────────────────
+    # -- интерфейс -------------------------------------------------------------
 
     def _create_ui(self):
-        """Создание интерфейса."""
-        # Сетка позволяет зарезервировать место для пагинации,
-        # не сжимая кнопки при большом числе строк таблицы.
-        self.rowconfigure(1, weight=1)
-        self.columnconfigure(0, weight=1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
 
         # Фильтры
-        filter_frame = tb.Frame(self)
-        filter_frame.grid(row=0, column=0, sticky=tk.EW, padx=5, pady=5)
+        filters = QHBoxLayout()
+        filters.setSpacing(6)
+        filters.addWidget(QLabel('Год:'))
+        self.year_combo = QComboBox()
+        self.year_combo.setMinimumWidth(90)
+        filters.addWidget(self.year_combo)
 
-        # Год
-        tb.Label(filter_frame, text="Год:").pack(side=tk.LEFT, padx=(0, 2))
-        self.year_var = tk.StringVar(value=str(datetime.now().year))
-        self.year_combo = tb.Combobox(filter_frame, textvariable=self.year_var,
-                                       state="readonly", width=8)
-        self.year_combo.pack(side=tk.LEFT, padx=2)
-        self._populate_years()
-        self.year_combo.bind('<<ComboboxSelected>>', lambda e: self._on_filter_change())
+        filters.addWidget(QLabel('Месяц:'))
+        self.month_combo = QComboBox()
+        self.month_combo.addItems(list(_MONTH_DISPLAY.keys()))
+        filters.addWidget(self.month_combo)
 
-        # Месяц
-        tb.Label(filter_frame, text="Месяц:").pack(side=tk.LEFT, padx=(10, 2))
-        self.month_var = tk.StringVar(value="Все месяцы")
-        self.month_combo = tb.Combobox(filter_frame, textvariable=self.month_var,
-                                        state="readonly", width=14)
-        self.month_combo.pack(side=tk.LEFT, padx=2)
-        self.month_combo['values'] = list(_MONTH_DISPLAY.keys())
-        self.month_combo.bind('<<ComboboxSelected>>', lambda e: self._on_filter_change())
+        filters.addWidget(QLabel('Тип:'))
+        self.type_combo = QComboBox()
+        self.type_combo.addItems(list(_TYPE_TO_DB.keys()))
+        filters.addWidget(self.type_combo)
 
-        # Тип
-        tb.Label(filter_frame, text="Тип:").pack(side=tk.LEFT, padx=(10, 2))
-        self.type_var = tk.StringVar(value="Все")
-        self.type_combo = tb.Combobox(filter_frame, textvariable=self.type_var,
-                                       state="readonly", width=14)
-        self.type_combo.pack(side=tk.LEFT, padx=2)
-        self.type_combo['values'] = list(_TYPE_TO_DB.keys())
-        self.type_combo.bind('<<ComboboxSelected>>', lambda e: self._on_filter_change())
+        filters.addWidget(ui_kit.make_button('Сбросить', 'secondary', self._on_reset))
+        filters.addWidget(ui_kit.make_button('Удалить', 'danger',
+                                             self._delete_transaction))
+        filters.addStretch(1)
+        layout.addLayout(filters)
 
-        # Сбросить
-        tb.Button(filter_frame, text="Сбросить", command=self._on_reset, bootstyle="secondary").pack(side=tk.LEFT, padx=(10, 0))
-
-        # Удалить
-        tb.Button(filter_frame, text="Удалить", command=self._delete_transaction, bootstyle="danger").pack(side=tk.LEFT, padx=(10, 0))
+        for combo in (self.year_combo, self.month_combo, self.type_combo):
+            combo.currentIndexChanged.connect(self._on_filter_change)
 
         # Таблица
-        columns = ('id', 'date', 'type', 'account', 'ticker', 'amount', 'currency', 'notes')
-        self.tree = tb.Treeview(self, columns=columns, show='headings', height=20)
+        self.model = ui_kit.TableModel(self._columns(), [], row_colors=_row_colors)
+        self.table = ui_kit.make_table(self.model, multi_select=False)
+        widths = (60, 100, 110, 140, 160, 120, 70, 220)
+        for i, width in enumerate(widths):
+            self.table.horizontalHeader().resizeSection(i, width)
+        layout.addWidget(self.table, 1)
 
-        self.tree.heading('id', text='№')
-        self.tree.heading('date', text='Дата')
-        self.tree.heading('type', text='Тип')
-        self.tree.heading('account', text='Счёт')
-        self.tree.heading('ticker', text='Название бумаги')
-        self.tree.heading('amount', text='Сумма')
-        self.tree.heading('currency', text='Валюта')
-        self.tree.heading('notes', text='Примечание')
-
-        self.tree.column('id', width=50, anchor=tk.CENTER)
-        self.tree.column('date', width=110, anchor=tk.CENTER)
-        self.tree.column('type', width=100, anchor=tk.CENTER)
-        self.tree.column('account', width=120)
-        self.tree.column('ticker', width=150, anchor=tk.CENTER)
-        self.tree.column('amount', width=110, anchor=tk.E)
-        self.tree.column('currency', width=60, anchor=tk.CENTER)
-        self.tree.column('notes', width=200)
-
-        scrollbar = tb.Scrollbar(self, orient=tk.VERTICAL, command=self.tree.yview)
-        self.tree.configure(yscroll=scrollbar.set)
-
-        self.tree.grid(row=1, column=0, sticky=tk.NSEW, padx=5, pady=(5, 0))
-        scrollbar.grid(row=1, column=1, sticky=tk.NS, padx=(0, 5), pady=(5, 0))
+        # Без сигнала: refresh() вызовется в __init__ после построения всего UI
+        self.year_combo.blockSignals(True)
+        self._populate_years()
+        self.year_combo.blockSignals(False)
 
         # Пагинация
-        self._create_pagination()
+        pagination = QHBoxLayout()
+        pagination.setSpacing(8)
+        self.prev_btn = ui_kit.make_button('◀ Назад', 'secondary', self._prev_page)
+        pagination.addWidget(self.prev_btn)
+        self.page_label = ui_kit.MutedLabel('Страница 1 из 1')
+        pagination.addWidget(self.page_label)
+        self.next_btn = ui_kit.make_button('Вперёд ▶', 'secondary', self._next_page)
+        pagination.addWidget(self.next_btn)
+        self.total_label = ui_kit.MutedLabel('Всего записей: 0')
+        pagination.addWidget(self.total_label)
+        pagination.addStretch(1)
+        layout.addLayout(pagination)
 
-    def _create_pagination(self):
-        """Рамка пагинации под таблицей."""
-        self.pagination_frame = tb.Frame(self)
-        self.pagination_frame.grid(
-            row=2, column=0, columnspan=2, sticky=tk.EW, padx=5, pady=(0, 5)
-        )
-
-        self.prev_btn = tb.Button(self.pagination_frame, text="◀ Назад", command=self._prev_page, bootstyle="secondary")
-        self.prev_btn.pack(side=tk.LEFT, padx=2)
-
-        self.page_label = tb.Label(self.pagination_frame, text="Страница 1 из 1")
-        self.page_label.pack(side=tk.LEFT, padx=10)
-
-        self.next_btn = tb.Button(self.pagination_frame, text="Вперёд ▶", command=self._next_page, bootstyle="secondary")
-        self.next_btn.pack(side=tk.LEFT, padx=2)
-
-        self.total_label = tb.Label(self.pagination_frame, text="Всего записей: 0")
-        self.total_label.pack(side=tk.LEFT, padx=10)
+    def _columns(self):
+        return [
+            {'header': '№', 'key': 'id', 'align': 'center'},
+            {'header': 'Дата', 'key': 'date', 'align': 'center'},
+            {'header': 'Тип', 'key': 'type_display', 'align': 'center'},
+            {'header': 'Счёт', 'key': 'account_display'},
+            {'header': 'Название бумаги', 'key': 'asset_display', 'align': 'center'},
+            {'header': 'Сумма', 'key': 'amount_display', 'align': 'right'},
+            {'header': 'Валюта', 'key': 'currency_code', 'align': 'center'},
+            {'header': 'Примечание', 'key': 'notes'},
+        ]
 
     def _populate_years(self):
-        """Заполнить список лет."""
+        """Список лет из БД (текущий год уже внутри, по убыванию)."""
         years = get_transaction_years()
-        self.year_combo['values'] = years
+        self.year_combo.clear()
+        self.year_combo.addItems(years)
 
-    # ─── Handlers ────────────────────────────────────────────────────
+    # -- обработчики -------------------------------------------------------------
 
-    def _on_filter_change(self):
-        """При изменении любого фильтра — сброс на 1-ю страницу + перезагрузка."""
+    def _on_filter_change(self, _index=0):
+        """Любой фильтр — сброс на 1-ю страницу + перезагрузка."""
         self.current_page = 1
         self.refresh()
 
     def _on_reset(self):
-        """Сбросить все фильтры на значения по умолчанию."""
-        self.year_var.set(str(datetime.now().year))
-        self.month_var.set("Все месяцы")
-        self.type_var.set("Все")
+        """Сбросить фильтры на значения по умолчанию."""
+        combos = (self.year_combo, self.month_combo, self.type_combo)
+        for combo in combos:
+            combo.blockSignals(True)
+        self._populate_years()
+        self.year_combo.setCurrentIndex(0)  # текущий год
+        self.month_combo.setCurrentText('Все месяцы')
+        self.type_combo.setCurrentText('Все')
+        for combo in combos:
+            combo.blockSignals(False)
         self.current_page = 1
         self.refresh()
 
     def _prev_page(self):
-        """Переход на предыдущую страницу."""
         if self.current_page > 1:
             self.current_page -= 1
             self.refresh()
 
-    def _delete_transaction(self):
-        """Удалить выбранную транзакцию с откатом баланса."""
-        selected = self.tree.selection()
-        if not selected:
-            messagebox.showwarning("Внимание", "Выберите транзакцию")
-            return
-
-        item = self.tree.item(selected[0])
-        values = item["values"]
-        tx_id = values[0]
-        tx_type_display = values[2]
-        tx_date = values[1]
-        amount_str = values[5]
-        account_name = values[3]
-
-        try:
-            amount_val = float(amount_str.replace(",", ""))
-        except (ValueError, TypeError):
-            amount_val = 0.0
-
-        tx_type_db = _TYPE_TO_DB.get(tx_type_display)
-        question = (f"Удалить транзакцию?\n"
-                    f"{tx_type_display} • {tx_date} • {amount_str} • {account_name}\n\n")
-        if tx_type_db in ('покупка', 'продажа'):
-            question += ("Баланс счёта и позиция во вкладке «Активы» будут скорректированы.\n"
-                         "Покупки и продажи можно удалять только за текущий месяц.")
-        else:
-            question += "Баланс счёта будет скорректирован."
-
-        if not messagebox.askyesno("Подтверждение", question):
-            return
-
-        ok, message = delete_transaction(tx_id)
-        if ok:
-            self.refresh()
-            messagebox.showinfo("Удалено", message)
-        else:
-            messagebox.showwarning("Невозможно", message)
-
     def _next_page(self):
-        """Переход на следующую страницу."""
         if self.current_page < self.total_pages:
             self.current_page += 1
             self.refresh()
 
-    # ─── Refresh ─────────────────────────────────────────────────────
+    def _selected_row(self):
+        indexes = self.table.selectionModel().selectedRows()
+        if not indexes:
+            return None
+        return self.model.rows[indexes[0].row()]
 
-    def refresh(self):
-        """Обновление таблицы с фильтрацией и пагинацией."""
-        try:
-            children = self.tree.tk.call(self.tree._w, "children", "")
-        except Exception:
+    def _delete_transaction(self):
+        """Удалить выбранную транзакцию с откатом баланса."""
+        row = self._selected_row()
+        if row is None:
+            QMessageBox.warning(self, 'Внимание', 'Выберите транзакцию')
             return
 
-        for item in children:
-            self.tree.delete(item)
+        tx_type_display = row['type_display']
+        question = (f"Удалить транзакцию?\n"
+                    f"{tx_type_display} • {row['date']} • "
+                    f"{row['amount_display']} • {row['account_display']}\n\n")
+        if row['tx_type'] in ('покупка', 'продажа'):
+            question += ('Баланс счёта и позиция во вкладке «Активы» будут '
+                         'скорректированы.\n'
+                         'Покупки и продажи можно удалять только за текущий месяц.')
+        else:
+            question += 'Баланс счёта будет скорректирован.'
 
-        # Считаем фильтры
+        if QMessageBox.question(self, 'Подтверждение', question) != QMessageBox.Yes:
+            return
+
+        ok, message = delete_transaction(row['id'])
+        if ok:
+            self.refresh()
+            QMessageBox.information(self, 'Удалено', message)
+        else:
+            QMessageBox.warning(self, 'Невозможно', message)
+
+    # -- обновление ----------------------------------------------------------------
+
+    def refresh(self):
+        """Фильтрация + пагинация + перезагрузка таблицы."""
         account_id = None
-        if self.controller and hasattr(self.controller, 'selected_account_id'):
-            aid = self.controller.selected_account_id.get()
+        if self.controller is not None:
+            aid = getattr(self.controller, 'selected_account_id', 0) or 0
             if aid > 0:
                 account_id = aid
 
-        tx_type = _TYPE_TO_DB.get(self.type_var.get())
+        tx_type = _TYPE_TO_DB.get(self.type_combo.currentText())
+        year = self.year_combo.currentText() or None
+        month = _MONTH_DISPLAY.get(self.month_combo.currentText())
 
-        year = self.year_var.get() if self.year_var.get() else None
-        month = _MONTH_DISPLAY.get(self.month_var.get())
-
-        # Общее количество
         self.total_records = get_transactions_count(account_id, tx_type, year, month)
-        self.total_pages = max(1, math.ceil(self.total_records / self.page_size)) if self.total_records > 0 else 1
+        self.total_pages = (max(1, math.ceil(self.total_records / self.page_size))
+                            if self.total_records > 0 else 1)
 
-        # Клампим страницу
         if self.current_page < 1:
             self.current_page = 1
         if self.current_page > self.total_pages:
             self.current_page = self.total_pages
 
-        # Данные
         offset = (self.current_page - 1) * self.page_size
         transactions = get_all_transactions(account_id=account_id, tx_type=tx_type,
                                             year=year, month=month,
                                             limit=self.page_size, offset=offset)
 
+        rows = []
+        for tx in transactions:
+            row = dict(tx)
+            row['type_display'] = _TYPE_DISPLAY.get(tx['tx_type'], tx['tx_type'])
+            row['account_display'] = tx['account_name'] or '—'
+            row['asset_display'] = tx['asset_name'] or tx['ticker'] or '—'
+            row['amount_display'] = ui_kit.format_number(tx['amount'])
+            row['currency_code'] = tx['currency_code'] or 'RUB'
+            row['notes'] = tx['notes'] or ''
+            rows.append(row)
+        self.model.set_rows(rows)
+
         if not transactions:
-            self.total_label.config(text=f"Всего записей: 0")
-            self.page_label.config(text=f"Страница 1 из 1")
-            self.prev_btn.config(state=tk.DISABLED)
-            self.next_btn.config(state=tk.DISABLED)
+            self.total_label.setText('Всего записей: 0')
+            self.page_label.setText('Страница 1 из 1')
+            self.prev_btn.setEnabled(False)
+            self.next_btn.setEnabled(False)
             return
 
-        for tx in transactions:
-            tx_type_display = _TYPE_DISPLAY.get(tx["tx_type"], tx["tx_type"])
-            amount_val = tx["amount"]
-            color = _TYPE_COLORS.get(tx["tx_type"], '')
-            values = (
-                tx["id"],
-                tx["date"],
-                tx_type_display,
-                tx["account_name"] or "—",
-                tx["asset_name"] or tx["ticker"] or "—",
-                f"{amount_val:,.2f}",
-                tx["currency_code"] or "RUB",
-                tx["notes"] or ""
-            )
-            tag = _TYPE_TAGS.get(tx["tx_type"], '')
-            self.tree.insert('', tk.END, values=values, tags=(tag,))
-            if tag:
-                self.tree.tag_configure(tag, foreground=color)
-
-        # Пагинация
-        self.total_label.config(text=f"Всего записей: {self.total_records}")
-        self.page_label.config(text=f"Страница {self.current_page} из {self.total_pages}")
-
-        self.prev_btn.config(state=tk.DISABLED if self.current_page <= 1 else tk.NORMAL)
-        self.next_btn.config(state=tk.DISABLED if self.current_page >= self.total_pages else tk.NORMAL)
-
-        apply_zebra(self.tree)
+        self.total_label.setText(f'Всего записей: {self.total_records}')
+        self.page_label.setText(f'Страница {self.current_page} из {self.total_pages}')
+        self.prev_btn.setEnabled(self.current_page > 1)
+        self.next_btn.setEnabled(self.current_page < self.total_pages)
