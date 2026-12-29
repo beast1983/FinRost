@@ -56,6 +56,28 @@ def set_selected_account_id(account_id):
     save_config(cfg)
 
 
+def get_assets_sort():
+    """Сортировка вкладки «Активы»: (заголовок колонки, порядок) или None.
+
+    None — сортировка не сохранялась: вкладка использует стандартную
+    («Доля, %» по убыванию). Заголовок (а не индекс колонки) — устойчив к
+    будущим сдвигам состава колонок.
+    """
+    cfg = load_config()
+    sort = cfg.get("assets_sort")
+    if isinstance(sort, dict) and sort.get("header"):
+        return sort["header"], sort.get("order") == "descending"
+    return None
+
+
+def set_assets_sort(header, descending):
+    """Сохранить сортировку вкладки «Активы» — живёт между запусками."""
+    cfg = load_config()
+    cfg["assets_sort"] = {"header": str(header),
+                          "order": "descending" if descending else "ascending"}
+    save_config(cfg)
+
+
 def get_default_archive_folder():
     """Получить папку для архивов по умолчанию (Archiv/ рядом с приложением)."""
     return os.path.join(_APP_DIR, "Archiv")

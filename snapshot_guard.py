@@ -14,13 +14,15 @@ from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox,
                                QProgressBar, QVBoxLayout)
 
+import ofz
 import ui_kit
 from database import (
     get_connection, get_all_assets, update_asset_price, save_snapshot,
     get_latest_snapshot_month, _MONTH_NAMES, upsert_rate_history,
     get_disabled_tickers, set_ticker_disabled,
 )
-from api_client import fetch_cbr_exchange_rates, fetch_price, is_connected
+from api_client import (fetch_cbr_exchange_rates, fetch_price, is_connected,
+                        _fetch_bond_static)
 
 STALE_DAYS = 1
 
@@ -185,7 +187,21 @@ class _SnapshotPriceWorker(QThread):
             try:
                 price, error = fetch_price(asset["ticker"], asset["asset_type"])
                 if price is not None:
-                    update_asset_price(asset["id"], price, now)
+                    # YTM и дата погашения для «Спреда к ОФЗ» (часть 2 плана):
+                    # на этом пути статика облигации запрашивается дополнительно
+                    # (+1 запрос на облигацию); ошибки тихие — try/except ниже,
+                    # на счётчики success/not_found и прогресс не влияют.
+                    ytm = matdate = None
+                    if asset["asset_type"] == "облигация":
+                        try:
+                            static = _fetch_bond_static(asset["ticker"])
+                            if static:
+                                ytm = static.get("ytm")
+                                matdate = static.get("matdate")
+                        except Exception:
+                            pass
+                    update_asset_price(asset["id"], price, now,
+                                       ytm=ytm, matdate=matdate)
                     success += 1
                     self.progress.emit(asset["ticker"], price)
                 else:
@@ -197,6 +213,9 @@ class _SnapshotPriceWorker(QThread):
             except Exception:
                 not_found += 1
                 self.asset_error.emit(asset["ticker"])
+        # Эталонные ОФЗ (часть 1 плана «Спред к ОФЗ»): тот же тихий вызов,
+        # что и в assets_view._PriceFetchWorker; ошибки — только в консоль
+        ofz.update_ofz_data()
         self.done.emit(success, not_found)
 
 
@@ -385,6 +404,11 @@ def save_snapshot_full(parent, set_status=None):
         rates_date = get_rates_update_date()
         if _is_stale(rates_date):
             _refresh_rates()
+
+        # 2b) Эталонные ОФЗ — свежий YTM на момент месячного среза (нужен
+        # части 2 плана «Спред к ОФЗ»); тихий вызов без диалога, по образцу
+        # _refresh_rates(): ошибки только в консоль, сохранение среза не мешает
+        ofz.update_ofz_data()
 
     # 3) Сохранение
     try:

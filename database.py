@@ -2091,6 +2091,71 @@ def get_rate_history_years():
     return rows
 
 
+# ================================================================
+#  Эталонная корзина ОФЗ
+# ================================================================
+
+def get_ofz_basket():
+    """Вся эталонная корзина ОФЗ, отсортированная по целевому сроку.
+
+    Returns:
+        list[sqlite3.Row] — строки (target_term, secid, name, matdate,
+        current_ytm, ytm_updated). Пустой список — корзина ещё не собрана.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM ofz_basket ORDER BY target_term ASC")
+    rows = cursor.fetchall()
+    conn.close()
+    return rows
+
+
+def save_ofz_basket(items):
+    """Полная замена эталонной корзины ОФЗ (DELETE + INSERT).
+
+    Args:
+        items: dict целевой срок (лет) -> {secid, name, matdate}.
+
+    Пересборка атомарна: всё внутри одной db_write()-транзакции.
+    current_ytm/ytm_updated не переносятся — их ставит update_ofz_ytm().
+    """
+    with db_write() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM ofz_basket")
+        cursor.executemany(
+            "INSERT INTO ofz_basket (target_term, secid, name, matdate) VALUES (?, ?, ?, ?)",
+            [(term, b["secid"], b.get("name", ""), b["matdate"])
+             for term, b in items.items()],
+        )
+
+
+def update_ofz_ytm(target_term, secid, ytm, when=None):
+    """Записать точку YTM эталона за месяц + обновить кэш строки корзины.
+
+    По образцу upsert_rate_history: одна точка на пару (целевой срок, месяц
+    'YYYY-MM') — повторная запись в том же месяце её перезаписывает.
+    Параллельно в ofz_basket обновляется кэш current_ytm/ytm_updated
+    (вкладка «Эталонные ОФЗ» читает только корзину, без JOIN с историей).
+    Вызывается из фонового потока обновления цен — запись сериализуется
+    глобальным _write_lock (как update_asset_price).
+    """
+    now = when or datetime.now()
+    month = now.strftime("%Y-%m")
+    stamp = now.strftime("%Y-%m-%d %H:%M")
+    with db_write() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO ofz_ytm_history (target_term, month, secid, ytm, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(target_term, month) DO UPDATE
+            SET secid = ?, ytm = ?, updated_at = ?
+        """, (target_term, month, secid, ytm, stamp, secid, ytm, stamp))
+        cursor.execute("""
+            UPDATE ofz_basket SET current_ytm = ?, ytm_updated = ?
+            WHERE target_term = ?
+        """, (ytm, stamp, target_term))
+
+
 def calculate_total_in_rubles(quantity, avg_price, currency_id, rates, asset_type="акция", face_value=1000, lot_size=1):
     """Рассчитать стоимость в рублях."""
     code = get_currency_code(currency_id)
@@ -2112,8 +2177,13 @@ def calculate_total_in_rubles(quantity, avg_price, currency_id, rates, asset_typ
 #  Prices
 # ================================================================
 
-def update_asset_price(asset_id, current_price, last_update, face_value=None, lot_size=None, lot_value=None, coupon_percent=None, aci=None):
+def update_asset_price(asset_id, current_price, last_update, face_value=None, lot_size=None, lot_value=None, coupon_percent=None, aci=None, ytm=None, matdate=None):
     """Обновить текущую цену, дату и (опционально) метаданные облигации.
+
+    ytm/matdate — YTM и дата погашения облигации для «Спреда к ОФЗ»
+    (часть 2 плана): добавляются в SET только при не-None — точно как
+    coupon_percent/aci, поэтому «YTM недоступна в ответе» не затирает
+    старое значение, а «никогда не было» оставляет NULL (пустая колонка).
 
     Может вызываться из фонового потока обновления цен, поэтому write
     сериализуется глобальным _write_lock.
@@ -2143,6 +2213,12 @@ def update_asset_price(asset_id, current_price, last_update, face_value=None, lo
             if aci is not None:
                 sets.append("aci_value = ?")
                 params.append(aci)
+            if ytm is not None:
+                sets.append("current_ytm = ?")
+                params.append(ytm)
+            if matdate is not None:
+                sets.append("matdate = ?")
+                params.append(matdate)
             params.append(asset_id)
             cursor.execute(f"""
                 UPDATE assets

@@ -5,7 +5,7 @@ from datetime import datetime
 from database import get_connection, get_db_path
 
 # Текущая версия схемы базы данных
-CURRENT_DB_VERSION = 8
+CURRENT_DB_VERSION = 9
 
 
 def init_schema():
@@ -173,6 +173,8 @@ def _create_all_tables(cursor):
             lot_value REAL DEFAULT 1000,
             coupon_percent REAL,
             aci_value REAL,
+            current_ytm REAL,
+            matdate TEXT,
             FOREIGN KEY (broker_id) REFERENCES accounts(id),
             FOREIGN KEY (currency_id) REFERENCES currencies(id)
         )
@@ -316,6 +318,29 @@ def _create_all_tables(cursor):
         )
     """)
 
+    # ─── 10. Эталонная корзина ОФЗ (корзина и история YTM) ───
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ofz_basket (
+            target_term INTEGER PRIMARY KEY,     -- целевой срок, лет: 1 / 3 / 5 / 10
+            secid TEXT NOT NULL,                 -- тикер ОФЗ (SU…, доска TQOB)
+            name TEXT NOT NULL DEFAULT '',       -- SHORTNAME («ОФЗ 26238») — для лога и части 2
+            matdate TEXT NOT NULL,               -- дата погашения 'YYYY-MM-DD'
+            current_ytm REAL,                    -- последний известный YTM, % (кэш)
+            ytm_updated TEXT                     -- 'YYYY-MM-DD HH:MM' обновления YTM
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ofz_ytm_history (
+            target_term INTEGER NOT NULL,        -- целевой срок, лет
+            month TEXT NOT NULL,                 -- 'YYYY-MM' — точка месяца, как у валют
+            secid TEXT NOT NULL,                 -- бумага, давшая точку (корзина могла пересобраться)
+            ytm REAL NOT NULL,
+            updated_at TEXT,
+            PRIMARY KEY (target_term, month)
+        )
+    """)
+
 
 def _apply_migrations(cursor, current):
     """Применить инкрементальные миграции до CURRENT_DB_VERSION.
@@ -437,3 +462,17 @@ def _apply_migrations(cursor, current):
         cursor.execute("UPDATE db_version SET version = 8")
         current = 8
         print("[init_schema] Применена миграция до версии 8")
+
+    if current < 9:
+        # Эталонная корзина ОФЗ (ofz_basket, ofz_ytm_history) создаётся в
+        # _create_all_tables (CREATE IF NOT EXISTS) до применения миграций.
+        # Колонки YTM/погашения облигации для «Спреда к ОФЗ» (часть 2 плана,
+        # образец ALTER — миграция v2): кэш последнего «Обновить цены».
+        # Колонки nullable: quik_import.py и старые записи их не замечают,
+        # заполняются после первого «Обновить цены» с новым кодом — до этого
+        # колонка «Спред к ОФЗ» пустая.
+        cursor.execute("ALTER TABLE assets ADD COLUMN current_ytm REAL")
+        cursor.execute("ALTER TABLE assets ADD COLUMN matdate TEXT")
+        cursor.execute("UPDATE db_version SET version = 9")
+        current = 9
+        print("[init_schema] Применена миграция до версии 9")

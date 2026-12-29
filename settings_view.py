@@ -1,7 +1,7 @@
 """Раздел «Настройки» (Qt / PySide6).
 
 Перенос settings_view.py (tkinter): QTabWidget с вкладками «Основные»,
-«Валюты», «Хранилище», «Тикеры». Бизнес-логика не менялась: те же функции
+«Валюты», «Хранилище», «Тикеры», «Эталонные ОФЗ». Бизнес-логика не менялась: те же функции
 database.py (настройки просадки, курсы и история currency_rate_history,
 реестр тикеров, CSV-импорт/экспорт, архивация), те же проверки и те же
 тексты сообщений.
@@ -56,6 +56,7 @@ from database import (
     get_drawdown_settings, set_drawdown_settings,
     get_portfolio_goal, set_portfolio_goal,
     upsert_rate_history, get_rate_history, get_rate_history_years,
+    get_ofz_basket,
     _write_lock,
 )
 from datetime import datetime
@@ -200,7 +201,7 @@ class _MoexSyncWorker(QThread):
 # ═══════════════════════════════════════════════════════════
 
 class SettingsView(QWidget):
-    """Окно настроек с вкладками: Основные, Валюты, Хранилище, Тикеры."""
+    """Окно настроек с вкладками: Основные, Валюты, Хранилище, Тикеры, Эталонные ОФЗ."""
 
     def __init__(self, parent=None, controller=None):
         super().__init__(parent)
@@ -218,6 +219,8 @@ class SettingsView(QWidget):
         self.tabs.addTab(self.storage_tab, "Хранилище")
         self.tickers_tab = TickerRegistryTab(self.tabs)
         self.tabs.addTab(self.tickers_tab, "Тикеры")
+        self.ofz_tab = OfzBenchmarkTab(self.tabs)
+        self.tabs.addTab(self.ofz_tab, "Эталонные ОФЗ")
 
         layout.addWidget(self.tabs)
 
@@ -2285,3 +2288,140 @@ class _TickerDialog(QDialog):
                 QMessageBox.warning(self, 'Ошибка', str(e))
             return
         self.accept()
+
+
+# ═══════════════════════════════════════════════════════════
+#  Вкладка «Эталонные ОФЗ»
+# ═══════════════════════════════════════════════════════════
+
+def _fmt_matdate(s):
+    """'YYYY-MM-DD' → 'ДД.ММ.ГГГГ'; при разборе — как есть."""
+    try:
+        return datetime.strptime(s, "%Y-%m-%d").strftime("%d.%m.%Y")
+    except (ValueError, TypeError):
+        return s or ''
+
+
+def _fmt_years_left(matdate, today):
+    """Срок от сегодня до погашения: «4,8 лет» (запятая, 1 знак)."""
+    try:
+        mat = datetime.strptime(matdate, "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        return '—'
+    days = (mat - today).days
+    if days < 0:
+        return '—'
+    return f"{days / 365.25:.1f}".replace('.', ',') + ' лет'
+
+
+def _fmt_ytm(value):
+    """YTM, %: «16,17» (2 знака, запятая); пусто — «—»."""
+    if value is None:
+        return '—'
+    return f"{value:.2f}".replace('.', ',')
+
+
+def _fmt_updated(s):
+    """'YYYY-MM-DD HH:MM' → 'ДД.ММ.ГГГГ ЧЧ:ММ'; пусто — «—»."""
+    if not s:
+        return '—'
+    try:
+        return datetime.strptime(s, "%Y-%m-%d %H:%M").strftime("%d.%m.%Y %H:%M")
+    except (ValueError, TypeError):
+        return s
+
+
+class OfzBenchmarkTab(QWidget):
+    """Вкладка «Эталонные ОФЗ»: эталонная корзина и последние YTM (только чтение).
+
+    Корзина собирается и обновляется автоматически в цикле «Обновить цены»
+    (ofz.update_ofz_data — кнопка на вкладке «Активы» и путь Обзор/срезы);
+    сама вкладка сеть не трогает: refresh() только читает ofz_basket (актуальный
+    YTM закэширован в строке, по образцу assets.current_price). Вкладки
+    пересоздаются при каждом переключении меню — свежесть гарантируется
+    контрактом refresh().
+    """
+
+    # Ширины колонок: «Тикер» тянется, остальные фиксированные
+    # (по образцу TickerRegistryTab)
+    _WIDTHS = (90, 160, 110, 120, 90)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._create_ui()
+        self.refresh()
+
+    # -- сборка ---------------------------------------------------------------
+
+    def _create_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        # Строка статуса: когда корзина последний раз обновлялась
+        self._status_label = ui_kit.MutedLabel()
+        layout.addWidget(self._status_label)
+
+        # Корзина: карточка с read-only таблицей (клики не обрабатываем,
+        # row_colors нет — модель read-only по контракту ui_kit.TableModel)
+        table_card = ui_kit.Card()
+        table_layout = QVBoxLayout(table_card)
+        table_layout.setContentsMargins(10, 10, 10, 10)
+        table_layout.setSpacing(6)
+
+        title_label = QLabel("Эталонная корзина")
+        title_label.setObjectName('cardTitle')
+        table_layout.addWidget(title_label)
+
+        columns = [
+            {'header': 'Срок, лет', 'key': 'target_term', 'align': 'right'},
+            {'header': 'Тикер', 'key': 'secid'},
+            {'header': 'Погашение', 'key': 'matdate_disp', 'align': 'center'},
+            {'header': 'До погашения', 'key': 'left_disp', 'align': 'center'},
+            {'header': 'YTM, %', 'key': 'ytm_disp', 'align': 'right'},
+        ]
+        self.model = ui_kit.TableModel(columns, [])
+        self.table = ui_kit.make_table(self.model)
+
+        header = self.table.horizontalHeader()
+        header.setStretchLastSection(False)
+        for i, width in enumerate(self._WIDTHS):
+            self.table.setColumnWidth(i, width)
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
+
+        # Подсказка пустой корзины (цены ещё не обновляли) — вместо строк
+        self._empty_label = ui_kit.MutedLabel(
+            'Корзина ещё не собрана — обновите цены (вкладка "Активы")')
+        self._empty_label.setVisible(False)
+
+        table_layout.addWidget(self.table, 1)
+        table_layout.addWidget(self._empty_label)
+        layout.addWidget(table_card, 1)
+
+    # -- данные ---------------------------------------------------------------
+
+    def refresh(self):
+        """Прочитать корзину из БД и пересобрать таблицу (сеть не трогает)."""
+        rows = get_ofz_basket()
+        today = datetime.now().date()
+
+        data = []
+        updated = ''
+        for row in rows:
+            # 'YYYY-MM-DD HH:MM' сравним строкой — maksimum = последняя запись
+            if row["ytm_updated"] and row["ytm_updated"] > updated:
+                updated = row["ytm_updated"]
+            data.append({
+                'target_term': row["target_term"],
+                'secid': row["secid"],
+                'matdate_disp': _fmt_matdate(row["matdate"]),
+                'left_disp': _fmt_years_left(row["matdate"], today),
+                'ytm_disp': _fmt_ytm(row["current_ytm"]),
+            })
+        self.model.set_rows(data)
+
+        self._status_label.setText(
+            "Корзина собирается автоматически при обновлении цен. "
+            f"Обновлено: {_fmt_updated(updated)}")
+        self.table.setVisible(bool(data))
+        self._empty_label.setVisible(not data)

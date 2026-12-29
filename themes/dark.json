@@ -18,6 +18,8 @@
         "warning_text": "#e8c76a",
         "warning_soft": "#453a1c",
         "warning_hover": "#3a2f14",
+        "spread_high_soft": "#4a2a1c",
+        "spread_high_text": "#f0a868",
         "drawdown_row": "#5c4d22",
         "info": "#7fb4ea",
         "info_soft": "#2a3b52",

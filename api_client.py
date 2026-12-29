@@ -324,6 +324,14 @@ def _fetch_bond_static(ticker):
         lot_size (int)     — количество бумаг в лоте
         aci (float)        — накопленный купонный доход (НКД) на одну бумагу,
                              в рублях (валюта торгов МОЕХ, даже при USD/EUR номинале)
+        ytm (float)        — YTM облигации, %: первый ненулевой
+                             marketdata.YIELD → marketdata.YIELDATWAPRICE →
+                             securities.YIELDATPREVWAPRICE (цепочка идентична
+                             fetch_ofz_universe — «та же модель данных», часть 2
+                             плана «Спред к ОФЗ»); все нулевые → None
+        matdate (str)      — дата погашения 'YYYY-MM-DD' (MATDATE первой строки
+                             securities); невалидная → None, остальную статику
+                             это не отбрасывает (номинал/НКД важнее)
     
     Возвращает None при ошибке.
     """
@@ -363,17 +371,162 @@ def _fetch_bond_static(ticker):
         if aci_idx is not None and len(row) > aci_idx and row[aci_idx] is not None:
             aci = float(row[aci_idx])
 
+        # YTM и дата погашения (часть 2 плана «Спред к ОФЗ»): те же блоки
+        # ответа, новых HTTP-запросов нет. Цепочка YTM идентична
+        # fetch_ofz_universe — «та же модель данных» по ТЗ: первый ненулевой
+        # по всем строкам-доскам (приём first_nonnull из _fetch_price_generic).
+        marketdata = data.get("marketdata", {})
+        md_idx = {name: i for i, name in enumerate(marketdata.get("columns", []))}
+        md_rows = marketdata.get("data", [])
+
+        def _positive(rows, idx_map, col):
+            """Первое положительное числовое значение колонки (по всем доскам)."""
+            i = idx_map.get(col)
+            if i is None:
+                return None
+            for r in rows:
+                if len(r) > i and r[i] is not None:
+                    try:
+                        val = float(r[i])
+                    except (TypeError, ValueError):
+                        continue
+                    if val > 0:
+                        return val
+            return None
+
+        ytm = _positive(md_rows, md_idx, "YIELD")
+        if ytm is None:
+            ytm = _positive(md_rows, md_idx, "YIELDATWAPRICE")
+        if ytm is None:
+            ytm = _positive([row], col_map, "YIELDATPREVWAPRICE")
+
+        # matdate: MATDATE первой строки securities, формальная проверка
+        # формата (как _matdate_ok в fetch_ofz_universe); невалидная дата
+        # не отбрасывает остальную статику
+        matdate = None
+        mat_idx = col_map.get("MATDATE")
+        if mat_idx is not None and len(row) > mat_idx and row[mat_idx] is not None:
+            value = str(row[mat_idx])
+            if (len(value) == 10 and value[4] == '-' and value[7] == '-'
+                    and value[:4].isdigit() and value[5:7].isdigit()
+                    and value[8:].isdigit()):
+                matdate = value
+
         return {
             "face_value": face_value,
             "lot_size": lot_size,
             "coupon_percent": coupon_percent,
             "aci": aci,
+            "ytm": ytm,
+            "matdate": matdate,
         }
         
     except (ValueError, TypeError, IndexError, KeyError):
         return None
     except Exception:
         return None
+
+
+def fetch_ofz_universe():
+    """
+    Получить все ОФЗ с доски TQOB («гос. облигации») вместе с YTM.
+
+    Один запрос boards/TQOB/securities.json — блоки securities + marketdata
+    в одном ответе. В список попадают только бумаги с SECID, начинающимся
+    с «SU» (рублёвые ОФЗ; CNY-ОФЗ имеют SECID вида RU000… и отсеиваются).
+
+    Returns:
+        None — сеть недоступна (ответа нет).
+        list[dict] — строки вида:
+            {secid: 'SU26238RMFS4', name: 'ОФЗ 26238',
+             secname: 'ОФЗ-ПД 26238…', matdate: '2033-05-18', ytm: 14.1}
+            name    (str)        — SHORTNAME, для лога и части 2
+            secname (str)        — SECNAME, маркер типа купона (ОФЗ-ПД/ПК)
+            matdate (str)        — 'YYYY-MM-DD', дата погашения
+            ytm     (float|None) — первый ненулевой YTM, %:
+                                  marketdata.YIELD →
+                                  marketdata.YIELDATWAPRICE →
+                                  securities.YIELDATPREVWAPRICE
+        Строки с пустой/невалидной MATDATE пропускаются. Отбор по срокам
+        и типу купона не выполняется — его делает ofz.select_basket().
+    """
+    url = f"{API_BASE}/engines/stock/markets/bonds/boards/TQOB/securities.json"
+    data = _fetch_iss_data(url)
+    if data is None:
+        return None
+
+    def _cell(row, col_map, col):
+        """Значение колонки строки по имени (None, если колонки/значения нет)."""
+        i = col_map.get(col)
+        if i is None or len(row) <= i or row[i] is None:
+            return None
+        return row[i]
+
+    def _first_positive(*values):
+        """Первое положительное числовое значение (по образцу first_nonnull)."""
+        for v in values:
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                continue
+            if v > 0:
+                return v
+        return None
+
+    def _matdate_ok(value):
+        """MATDATE в формате 'YYYY-MM-DD' (формальная проверка, без календаря)."""
+        return (isinstance(value, str) and len(value) == 10
+                and value[4] == '-' and value[7] == '-'
+                and value[:4].isdigit() and value[5:7].isdigit()
+                and value[8:].isdigit())
+
+    try:
+        securities = data.get("securities", {})
+        sec_cols = securities.get("columns", [])
+        sec_rows = securities.get("data", [])
+        if not sec_rows or not sec_cols:
+            return []
+        sec_map = {name: i for i, name in enumerate(sec_cols)}
+
+        marketdata = data.get("marketdata", {})
+        md_map = {name: i for i, name in enumerate(marketdata.get("columns", []))}
+
+        # marketdata присоединяется к строкам securities по SECID
+        # (доска TQOB — одна строка marketdata на бумагу)
+        md_by_secid = {}
+        md_secid_idx = md_map.get("SECID")
+        if md_secid_idx is not None:
+            for row in marketdata.get("data", []):
+                if len(row) > md_secid_idx and row[md_secid_idx] is not None:
+                    md_by_secid[str(row[md_secid_idx])] = row
+
+        result = []
+        for row in sec_rows:
+            secid = _cell(row, sec_map, "SECID")
+            if secid is None or not str(secid).startswith("SU"):
+                continue  # рублёвые ОФЗ — SU-тикеры (CNY-ОФЗ отсеиваются)
+            secid = str(secid)
+            matdate = _cell(row, sec_map, "MATDATE")
+            if not _matdate_ok(matdate):
+                continue  # пустая/невалидная дата погашения
+            md_row = md_by_secid.get(secid, [])
+            name = _cell(row, sec_map, "SHORTNAME")
+            secname = _cell(row, sec_map, "SECNAME")
+            ytm = _first_positive(
+                _cell(md_row, md_map, "YIELD"),
+                _cell(md_row, md_map, "YIELDATWAPRICE"),
+                _cell(row, sec_map, "YIELDATPREVWAPRICE"),
+            )
+            result.append({
+                "secid": secid,
+                "name": str(name).strip() if name else "",
+                "secname": str(secname).strip() if secname else "",
+                "matdate": matdate,
+                "ytm": ytm,
+            })
+        return result
+    except Exception:
+        return []
 
 
 def _fetch_share_static(ticker, preferred_board="TQBR"):

@@ -61,6 +61,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox,
                                QStyledItemDelegate, QTextEdit,
                                QVBoxLayout, QWidget)
 
+import app_config
+import ofz
 import ui_kit
 import ui_theme_qt
 from api_client import (fetch_price, is_connected, _fetch_bond_static,
@@ -71,7 +73,7 @@ from database import (
     get_asset, buy_more_asset, credit_coupon_or_dividend, get_currencies,
     get_ticker_info, search_ticker_names, update_ticker_name,
     update_ticker_from_moex, get_disabled_tickers, set_ticker_disabled,
-    get_drawdown_settings,
+    get_drawdown_settings, get_ofz_basket,
 )
 
 # Порядок типов внутри группы брокера (как в tk)
@@ -84,7 +86,9 @@ _TYPE_UI_MAP = {'акция': 'акция', 'облигация': 'облига�
 # пересборки таблицы расширяются по содержимому (см. _fit_content_columns).
 # Этап 0 (план PySide6): «Лот» 65→68, «НКД, ₽» 70→73 (+3 px),
 # «Стоимость» 75→83 (замер по тексту «131 914,58»).
-_COLUMN_WIDTHS = [112, 60, 80, 60, 60, 60, 68, 92, 95, 83, 73, 112, 90, 60]
+# Часть 2 «Спреда к ОФЗ»: «Спред к ОФЗ» — 90 px под заголовок.
+# Точная настройка (30.12.2026): «Лот» 68→73 (+5), «Сред. цена» 92→87 (-5).
+_COLUMN_WIDTHS = [112, 60, 80, 60, 60, 90, 60, 73, 87, 95, 83, 73, 112, 90, 60]
 
 # Колонки, минимальная ширина которых задаётся по содержимому: числа
 # вида «131 914,58», лоты «1 000» и даты «2026-12-27» не должны
@@ -548,9 +552,14 @@ class _PriceFetchWorker(QThread):
                         lv = fv * ls if fv and ls else fv
                         cp = static_data.get("coupon_percent")
                         aci = static_data.get("aci")
+                        # ytm/matdate — для «Спреда к ОФЗ» (часть 2 плана):
+                        # у облигации их возвращает _fetch_bond_static из того
+                        # же ответа; у акций/ETF ключей нет → None → не пишем
                         update_asset_price(asset_id, price, now,
                                          face_value=fv, lot_size=ls, lot_value=lv,
-                                         coupon_percent=cp, aci=aci)
+                                         coupon_percent=cp, aci=aci,
+                                         ytm=static_data.get("ytm"),
+                                         matdate=static_data.get("matdate"))
                     else:
                         update_asset_price(asset_id, price, now)
                     success += 1
@@ -584,6 +593,11 @@ class _PriceFetchWorker(QThread):
 
             self.status.emit(
                 f"Обновление... {i} из {total} — {_msg}")
+
+        # Эталонные ОФЗ (часть 1 плана «Спред к ОФЗ»): тот же тихий цикл —
+        # ошибки только в консоль, на сводку не влияют; работает и при
+        # пустом списке активов (цикл нулевой длины, запрос всё равно уйдёт)
+        ofz.update_ofz_data()
 
         self.done.emit((success, not_found, failed, skipped, auto_disabled,
                         failed_names, not_found_names))
@@ -638,7 +652,7 @@ class AssetsView(QWidget):
     # -- создание интерфейса ---------------------------------------------------
 
     def _asset_columns(self):
-        """Описание 14 колонок.
+        """Описание 15 колонок.
 
         key — сырое значение для сортировки; display_key — заранее
         посчитанная строка отображения (стрелка направления, «нет данных»);
@@ -648,6 +662,9 @@ class AssetsView(QWidget):
         «Изм.%» — изменение текущей цены относительно средней цены покупки:
         считается на лету при отрисовке, в БД не хранится (key — сырое
         число для сортировки, display_key — готовая строка для показа).
+        «Спред к ОФЗ» — YTM облигации минус YTM эталонной кривой ОФЗ на её
+        срок (часть 2 плана): тоже считается на лету; только рублёвые
+        облигации, остальным — пустая ячейка (не «—»).
         """
         return [
             {'header': 'Бумага', 'key': 'name'},
@@ -658,6 +675,8 @@ class AssetsView(QWidget):
             {'header': 'Тип', 'key': 'asset_type', 'align': 'center'},
             {'header': 'Изм.%', 'key': 'chg_val',
              'display_key': 'chg_display', 'align': 'center'},
+            {'header': 'Спред к ОФЗ', 'key': 'ofz_spread_val',
+             'display_key': 'ofz_spread_display', 'align': 'center'},
             {'header': 'Кол-во', 'key': 'quantity', 'align': 'center',
              'fmt': _fmt_qty},
             {'header': 'Лот', 'key': 'lot_val',
@@ -731,11 +750,27 @@ class AssetsView(QWidget):
         header.setStretchLastSection(False)
         for i, width in enumerate(_COLUMN_WIDTHS):
             header.resizeSection(i, width)
-        # Сортировка по умолчанию при открытии вкладки — «Доля, %» по
-        # убыванию (А.6): индикатор на заголовке; строки модели сортируются
-        # внутри групп, а set_rows при каждой пересборке сохраняет текущий
-        # порядок сортировки.
-        self.table.sortByColumn(1, Qt.DescendingOrder)
+        # Сортировка при открытии вкладки — та, что пользователь выбрал
+        # кликом по заголовку (сохраняется в app_config, см. _save_sort);
+        # если не сохранялась — стандартная «Доля, %» по убыванию (А.6).
+        # Индикатор на заголовке; строки модели сортируются внутри групп,
+        # а set_rows при каждой пересборке сохраняет текущий порядок.
+        # Сохраняем заголовок колонки, а не индекс: устойчиво к сдвигам
+        # состава колонок; неизвестный заголовок — откат к стандартной.
+        header.sortIndicatorChanged.connect(self._save_sort)
+        saved = app_config.get_assets_sort()
+        col_index = None
+        if saved is not None:
+            col_index = next((i for i, col in enumerate(self.model.columns)
+                              if col['header'] == saved[0]), None)
+        self._applying_sort = True  # программная установка — не сохранять
+        if col_index is None:
+            self.table.sortByColumn(1, Qt.DescendingOrder)
+        else:
+            self.table.sortByColumn(
+                col_index,
+                Qt.DescendingOrder if saved[1] else Qt.AscendingOrder)
+        self._applying_sort = False
         self.table.doubleClicked.connect(lambda _=None: self._sell_asset())
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._show_context_menu)
@@ -783,20 +818,49 @@ class AssetsView(QWidget):
         return None
 
     def _cell_colors(self, row, _index, col):
-        """Цвета ячеек: «Изм.%» — по знаку (А.4).
+        """Цвета ячеек: «Изм.%» — по знаку (А.4, уточнение А.5),
+        «Спред к ОФЗ» — по порогу спреда (часть 2 плана «Спред к ОФЗ»).
 
-        Положительное — зелёный оттенок, отрицательное — красный, ноль
-        или пусто — без цвета. Красится только ячейка «Изм.%», не строка.
-        На жёлтой строке просадки ячейка не подкрашивается: фон строки
-        сильнее цвета ячейки (приоритет А.5).
+        «Изм.%»: положительное — зелёный оттенок, отрицательное — красный,
+        ноль или пусто — без цвета. Красится только ячейка «Изм.%»,
+        не строка.
+        «Спред к ОФЗ»: пороги 3 / 8 / 20 п.п. — амбер / оранжевый / красный
+        (решение Г: мягкие оттенки из палитры тем); отрицательный спред —
+        без цвета: пороги ТЗ описывают риск-премию сверх кривой, а не
+        доходность ниже кривой.
+        На жёлтой строке просадки (А.5) цветного фона ячейки нет — фон
+        тот же жёлтый, что и у строки, — но цвет текста сохраняется
+        (по знаку у «Изм.%», по порогу у спреда).
         """
-        if col.get('key') != 'chg_val':
+        if col.get('key') not in ('chg_val', 'ofz_spread_val'):
             return None
-        if row.get('kind') != 'asset' or row.get('cmp_tag') == 'drawdown_alert':
+        if row.get('kind') != 'asset':
             return None
+        if col.get('key') == 'ofz_spread_val':
+            # Спред к ОФЗ: пороги 3 / 8 / 20 п.п. (этап 2.5 плана)
+            s = row.get('ofz_spread_val')
+            if s is None or s < 3:
+                return None
+            if s < 8:
+                bg, fg = ui_theme_qt.WARNING_SOFT, ui_theme_qt.WARNING_TEXT
+            elif s <= 20:
+                bg, fg = (ui_theme_qt.SPREAD_HIGH_SOFT,
+                          ui_theme_qt.SPREAD_HIGH_TEXT)
+            else:
+                bg, fg = ui_theme_qt.DANGER_SOFT, ui_theme_qt.DANGER
+            if row.get('cmp_tag') == 'drawdown_alert':
+                # А.5: жёлтый фон строки просадки главнее — фон ячейки
+                # остаётся DRAWDOWN_ROW, цвет текста по порогу сохраняем
+                return (ui_theme_qt.DRAWDOWN_ROW, fg)
+            return (bg, fg)
         chg = row.get('chg_val')
         if chg is None or chg == 0:
             return None
+        if row.get('cmp_tag') == 'drawdown_alert':
+            # А.5: жёлтый фон строки сильнее — цветного фона ячейки нет,
+            # цвет текста по знаку сохраняем.
+            return (ui_theme_qt.DRAWDOWN_ROW,
+                    ui_theme_qt.ACCENT_STRONG if chg > 0 else ui_theme_qt.DANGER)
         if chg > 0:
             return (ui_theme_qt.ACCENT_SOFT, ui_theme_qt.ACCENT_STRONG)
         return (ui_theme_qt.DANGER_SOFT, ui_theme_qt.DANGER)
@@ -914,8 +978,11 @@ class AssetsView(QWidget):
 
         rows = []
         if assets:
-            # Получаем курсы валют
+            # Получаем курсы валют и эталонную корзину ОФЗ (часть 2 плана
+            # «Спред к ОФЗ»): один запрос корзины на всю перерисовку,
+            # не на строку. Пустая корзина — колонка спреда пустая.
             rates = get_exchange_rates()
+            basket = get_ofz_basket()
             price_directions = self._get_price_directions()
 
             # Группировка по брокерам
@@ -964,7 +1031,9 @@ class AssetsView(QWidget):
                 rendered = []
                 group_assets_total = 0.0
                 for asset in broker_assets:
-                    row = self._render_asset_row(asset, rates, price_directions)
+                    row = self._render_asset_row(asset, rates,
+                                                 price_directions,
+                                                 basket=basket)
                     rendered.append(row)
                     group_assets_total += row["total_value"]
 
@@ -999,6 +1068,22 @@ class AssetsView(QWidget):
         self.model.set_rows(rows)
         self._fit_content_columns()
 
+    def _save_sort(self, column, order):
+        """Запомнить сортировку в app_config — живёт между пересозданиями
+        вкладки (переключение разделов) и между запусками приложения.
+
+        sortIndicatorChanged срабатывает и на программный sortByColumn при
+        создании вкладки — его глушит флаг _applying_sort: сохраняем только
+        выбор пользователя, стандартная сортировка в конфиг не пишется.
+        Недействительная колонка (сброс индикатора) — игнорируем.
+        """
+        if getattr(self, '_applying_sort', False):
+            return
+        if not 0 <= column < len(self.model.columns):
+            return
+        col = self.model.columns[column]
+        app_config.set_assets_sort(col['header'], order == Qt.DescendingOrder)
+
     def _fit_content_columns(self):
         """Минимальная ширина колонок с суммами и датами — по содержимому.
 
@@ -1027,8 +1112,12 @@ class AssetsView(QWidget):
             if need + pad > header.sectionSize(col_index):
                 header.resizeSection(col_index, need + pad)
 
-    def _render_asset_row(self, asset, rates, price_directions):
-        """Посчитать строку отображения одного актива (первый проход refresh)."""
+    def _render_asset_row(self, asset, rates, price_directions, basket=None):
+        """Посчитать строку отображения одного актива (первый проход refresh).
+
+        basket — строки эталонной корзины ОФЗ (get_ofz_basket) для Spread
+        «Спреда к ОФЗ»; None/пусто — колонка пустая у всех.
+        """
         currency = self._get_currency_from_asset(asset)
 
         # Рассчитываем общую стоимость в рублях (по текущей цене)
@@ -1089,6 +1178,30 @@ class AssetsView(QWidget):
             chg_val = None
             chg_display = "—"
 
+        # Спред к ОФЗ (часть 2 плана): YTM облигации минус YTM эталонной
+        # кривой ОФЗ на её срок до погашения (ofz.bond_spread — clamp и
+        # линейная интерполяция). Считается на лету при отрисовке, в БД
+        # не хранится. Только рублёвые облигации (решение В): у бумаг с
+        # номиналом USD/EUR/CNY разность YTM смешивает валютную премию
+        # с кредитной. Нет YTM/погашения/корзины — пустая ячейка (не «—»,
+        # ТЗ п. 4); сортировка — по сырому числу, None внизу (модель).
+        ofz_spread_val = None
+        ofz_spread_display = None
+        if asset["asset_type"] == "облигация" and currency == "RUB":
+            ofz_spread_val = ofz.bond_spread(asset["current_ytm"],
+                                             asset["matdate"], basket)
+            if ofz_spread_val is not None:
+                # Формат: «+2,1» / «-0,4» / «0,0» — 1 знак, запятая,
+                # «+» у положительных; ноль — без знака (округление
+                # −0,04 → «0,0», а не «-0,0»)
+                rounded = round(ofz_spread_val, 1)
+                if rounded > 0:
+                    ofz_spread_display = f"+{rounded:.1f}".replace('.', ',')
+                elif rounded < 0:
+                    ofz_spread_display = f"{rounded:.1f}".replace('.', ',')
+                else:
+                    ofz_spread_display = "0,0"
+
         # Лот: для облигаций — стоимость (номинал × размер),
         # для акций/ETF — размер лота (штук)
         if asset["asset_type"] == "облигация":
@@ -1139,6 +1252,8 @@ class AssetsView(QWidget):
             'asset_type': display_type,
             'chg_display': chg_display,
             'chg_val': chg_val,
+            'ofz_spread_display': ofz_spread_display,
+            'ofz_spread_val': ofz_spread_val,
             'quantity': asset["quantity"],
             'lot_display': lot_display,
             'lot_val': lot_val,
