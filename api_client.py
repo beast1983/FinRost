@@ -322,7 +322,6 @@ def _fetch_bond_static(ticker):
     Возвращает dict с ключами:
         face_value (float) — номинал облигации
         lot_size (int)     — количество бумаг в лоте
-        list_level (int)   — уровень листинга (1, 2, 3)
         aci (float)        — накопленный купонный доход (НКД) на одну бумагу,
                              в рублях (валюта торгов МОЕХ, даже при USD/EUR номинале)
     
@@ -346,14 +345,12 @@ def _fetch_bond_static(ticker):
         
         face_value = None
         lot_size = None
-        list_level = None
         coupon_percent = None
         aci = None
 
         row = rows[0]
         face_idx = col_map.get("FACEVALUE")
         lot_idx = col_map.get("LOTSIZE")
-        level_idx = col_map.get("LISTLEVEL")
         coupon_idx = col_map.get("COUPONPERCENT")
         aci_idx = col_map.get("ACCRUEDINT")
         
@@ -361,8 +358,6 @@ def _fetch_bond_static(ticker):
             face_value = float(row[face_idx])
         if lot_idx is not None and len(row) > lot_idx and row[lot_idx] is not None:
             lot_size = int(row[lot_idx])
-        if level_idx is not None and len(row) > level_idx and row[level_idx] is not None:
-            list_level = int(row[level_idx])
         if coupon_idx is not None and len(row) > coupon_idx and row[coupon_idx] is not None:
             coupon_percent = float(row[coupon_idx])
         if aci_idx is not None and len(row) > aci_idx and row[aci_idx] is not None:
@@ -371,7 +366,6 @@ def _fetch_bond_static(ticker):
         return {
             "face_value": face_value,
             "lot_size": lot_size,
-            "list_level": list_level,
             "coupon_percent": coupon_percent,
             "aci": aci,
         }
@@ -398,7 +392,6 @@ def _fetch_share_static(ticker, preferred_board="TQBR"):
     Returns:
         dict с ключами:
             lot_size (int)   — количество бумаг в лоте
-            list_level (int) — уровень листинга (1, 2, 3)
         None при ошибке.
     """
     url = f"{API_BASE}/engines/stock/markets/shares/securities/{ticker}.json"
@@ -427,19 +420,14 @@ def _fetch_share_static(ticker, preferred_board="TQBR"):
                     break
 
         lot_size = None
-        list_level = None
 
         lot_idx = col_map.get("LOTSIZE")
-        level_idx = col_map.get("LISTLEVEL")
 
         if lot_idx is not None and len(row) > lot_idx and row[lot_idx] is not None:
             lot_size = int(row[lot_idx])
-        if level_idx is not None and len(row) > level_idx and row[level_idx] is not None:
-            list_level = int(row[level_idx])
 
         return {
             "lot_size": lot_size,
-            "list_level": list_level,
         }
 
     except (ValueError, TypeError, IndexError, KeyError):

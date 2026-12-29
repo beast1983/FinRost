@@ -440,9 +440,8 @@ def import_orders_as_transactions(orders, account_id, tx_date, type_map=None,
                             INSERT INTO assets
                                 (ticker, name, asset_type, quantity, avg_price,
                                  broker_id, purchase_date, created_at,
-                                 currency_id, face_value, lot_size, lot_value,
-                                 list_level)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL)
+                                 currency_id, face_value, lot_size, lot_value)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                         """, (ticker, o['name'], asset_type, qty, price,
                               account_id, tx_date, now, asset_currency_id,
                               fv, fv))

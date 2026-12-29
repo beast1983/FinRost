@@ -1,8 +1,11 @@
+import os
 import sqlite3
-from database import get_connection
+from datetime import datetime
+
+from database import get_connection, get_db_path
 
 # Текущая версия схемы базы данных
-CURRENT_DB_VERSION = 7
+CURRENT_DB_VERSION = 8
 
 
 def init_schema():
@@ -62,6 +65,13 @@ def init_schema():
 
     print(f"[init_schema] Текущая версия БД: {current}, целевая: {CURRENT_DB_VERSION}")
 
+    # Перед миграцией — автоматическая резервная копия файла БД (страховка
+    # на случай ошибки миграции). Неудача копирования миграцию не блокирует:
+    # в лог выводится предупреждение.
+    backup_path = _backup_database()
+    if backup_path:
+        print(f"[init_schema] Резервная копия БД создана: {backup_path}")
+
     # Перед миграциями убедиться, что все таблицы существуют
     # (на пути обновления старой БД некоторые таблицы могли отсутствовать)
     _create_all_tables(cursor)
@@ -71,6 +81,35 @@ def init_schema():
     conn.commit()
     conn.close()
     print(f"[init_schema] Миграции завершены. Версия: {CURRENT_DB_VERSION}")
+
+
+def _backup_database():
+    """Создать резервную копию файла БД перед миграцией (страховка на случай ошибки).
+
+    Копия через sqlite3 backup (Connection.backup): надёжна и в WAL-режиме —
+    в отличие от простого копирования файла, не теряет данные из -wal.
+    Файл кладётся рядом с базой: <имя>.backup_ГГГГММДД_ЧЧММСС.
+    Возвращает путь к копии либо None, если копия не удалась.
+    """
+    try:
+        db_path = get_db_path()
+        if not db_path or not os.path.exists(db_path):
+            return None
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_path = f"{db_path}.backup_{ts}"
+        src = sqlite3.connect(db_path)
+        try:
+            dst = sqlite3.connect(backup_path)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+        finally:
+            src.close()
+        return backup_path
+    except Exception as exc:
+        print(f"[init_schema] Внимание: резервную копию БД создать не удалось: {exc}")
+        return None
 
 
 def _create_all_tables(cursor):
@@ -132,7 +171,6 @@ def _create_all_tables(cursor):
             face_value REAL DEFAULT 1000,
             lot_size INTEGER DEFAULT 1,
             lot_value REAL DEFAULT 1000,
-            list_level INTEGER,
             coupon_percent REAL,
             aci_value REAL,
             FOREIGN KEY (broker_id) REFERENCES accounts(id),
@@ -389,3 +427,13 @@ def _apply_migrations(cursor, current):
         cursor.execute("UPDATE db_version SET version = 7")
         current = 7
         print("[init_schema] Применена миграция до версии 7")
+
+    if current < 8:
+        # Колонка «Уровень» (list_level) больше не используется: LISTLEVEL
+        # из MOEX не парсится, в интерфейсе её заменила «Изм.%» (вычисляется
+        # на лету при отрисовке, в БД не хранится). DROP COLUMN требует
+        # SQLite >= 3.35 (встроенный sqlite3 в Python 3.10+ подходит).
+        cursor.execute("ALTER TABLE assets DROP COLUMN list_level")
+        cursor.execute("UPDATE db_version SET version = 8")
+        current = 8
+        print("[init_schema] Применена миграция до версии 8")

@@ -12,7 +12,8 @@ dict или sqlite3.Row из database.py как есть. Роли ячеек:
     DisplayRole       — отформатированный текст (fmt-колбэк колонки);
     TextAlignmentRole — вправо для сумм, центр для типов/валют;
     BackgroundRole/ForegroundRole — цветные строки (прибыль/убыток и т.п.)
-    через row_colors-колбэк модели.
+    через row_colors-колбэк модели; цвет отдельной ячейки — через
+    cell_colors-колбэк (перекрывает цвет строки для этой ячейки).
 Сортировка по сырому значению — в sort() модели: в Qt6 роль SortRole
 удалена (в Qt5 она была), а view для сортировки SortRole не запрашивает —
 вызывает model.sort(column, order) напрямую.
@@ -577,6 +578,9 @@ class TableModel(QAbstractTableModel):
     rows — список dict/sqlite3.Row (например, результат fetchall()).
     row_colors — колбэк (row, index) -> (bg, fg) либо None: цветные строки
         (прибыль/убыток, drawdown_alert и т.п.); цвета — '#rrggbb' или QColor.
+    cell_colors — колбэк (row, index, column) -> (bg, fg) либо None: цвет
+        отдельной ячейки; перекрывает row_colors для этой ячейки, None —
+        оставить цвет строки.
     key_key — имя ключа строки для capture/restore_selection (по умолчанию 'id').
 
     Сортировка кликом по заголовку (view.setSortingEnabled(True)): sort()
@@ -585,11 +589,13 @@ class TableModel(QAbstractTableModel):
     текущей сортировки восстанавливается (пересборка не сбрасывает вид).
     """
 
-    def __init__(self, columns, rows=(), row_colors=None, parent=None):
+    def __init__(self, columns, rows=(), row_colors=None, cell_colors=None,
+                 parent=None):
         super().__init__(parent)
         self.columns = list(columns)
         self.rows = list(rows)
         self.row_colors = row_colors
+        self.cell_colors = cell_colors
         self.key_key = 'id'
         self._sort_col = None
         self._sort_order = Qt.AscendingOrder
@@ -625,8 +631,14 @@ class TableModel(QAbstractTableModel):
         if role == Qt.TextAlignmentRole:
             return _ALIGNMENTS.get(col.get('align', 'left'),
                                    _ALIGNMENTS['left'])
-        if role in (Qt.BackgroundRole, Qt.ForegroundRole) and self.row_colors is not None:
-            pair = self.row_colors(row, index.row())
+        if role in (Qt.BackgroundRole, Qt.ForegroundRole):
+            # Цвет ячейки важнее цвета строки: cell_colors перекрывает
+            # row_colors для конкретной ячейки (вернул None — цвет строки).
+            pair = None
+            if self.cell_colors is not None:
+                pair = self.cell_colors(row, index.row(), col)
+            if pair is None and self.row_colors is not None:
+                pair = self.row_colors(row, index.row())
             if pair is None:
                 return None
             bg, fg = pair

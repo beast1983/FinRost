@@ -7,9 +7,10 @@
 Тексты сообщений и правила — как в tk-версии.
 
 Отличия от tk-версии:
-- таблица — QTableView + ui_kit.TableModel: 14 колонок, цветные строки
-  (рост/падение, кандидат на продажу) через row_colors; заголовки групп
-  брокеров — строки модели kind='group': их рисует _GroupRowDelegate
+- таблица — QTableView + ui_kit.TableModel: 14 колонок, жёлтая строка при
+  срабатывании лимита просадки (row_colors), цвет ячейки «Изм.%» по знаку
+  (cell_colors); заголовки групп брокеров — строки модели kind='group':
+  их рисует _GroupRowDelegate
   одной полосой на всю ширину таблицы (у QTableView нет объединения
   ячеек — setSpan есть только у QTableWidget): имя счёта слева,
   «Итого» (активы + кэш счёта, по числу group_total из модели) прижато к
@@ -505,12 +506,11 @@ class _PriceFetchWorker(QThread):
                         fv = static_data.get("face_value") or (asset["face_value"] or 1000)
                         ls = static_data.get("lot_size") or 1
                         lv = fv * ls if fv and ls else fv
-                        ll = static_data.get("list_level")
                         cp = static_data.get("coupon_percent")
                         aci = static_data.get("aci")
                         update_asset_price(asset_id, price, now,
                                          face_value=fv, lot_size=ls, lot_value=lv,
-                                         list_level=ll, coupon_percent=cp, aci=aci)
+                                         coupon_percent=cp, aci=aci)
                     else:
                         update_asset_price(asset_id, price, now)
                     success += 1
@@ -598,28 +598,31 @@ class AssetsView(QWidget):
     # -- создание интерфейса ---------------------------------------------------
 
     def _asset_columns(self):
-        """Описание 14 колонок (порядок и заголовки как в tk).
+        """Описание 14 колонок.
 
         key — сырое значение для сортировки; display_key — заранее
         посчитанная строка отображения (стрелка направления, «нет данных»,
         «[старая]»); fmt — формат числа при отсутствии display_key.
+        «Изм.%» — изменение текущей цены относительно средней цены покупки:
+        считается на лету при отрисовке, в БД не хранится (key — сырое
+        число для сортировки, display_key — готовая строка для показа).
         """
         return [
-            {'header': 'Название бумаги', 'key': 'name'},
-            {'header': '% портф.', 'key': 'pct_val',
+            {'header': 'Бумага', 'key': 'name'},
+            {'header': 'Доля, %', 'key': 'pct_val',
              'display_key': 'pct_display', 'align': 'center'},
             {'header': 'Ставка %', 'key': 'coupon_val',
              'display_key': 'coupon_display', 'align': 'center'},
             {'header': 'Тип', 'key': 'asset_type', 'align': 'center'},
-            {'header': 'Уровень', 'key': 'list_level',
-             'display_key': 'list_level_display', 'align': 'center'},
+            {'header': 'Изм.%', 'key': 'chg_val',
+             'display_key': 'chg_display', 'align': 'center'},
             {'header': 'Кол-во', 'key': 'quantity', 'align': 'center',
              'fmt': _fmt_qty},
             {'header': 'Лот', 'key': 'lot_val',
              'display_key': 'lot_display', 'align': 'right'},
             {'header': 'Сред. цена', 'key': 'avg_price', 'align': 'right',
              'fmt': ui_kit.format_number},
-            {'header': 'Текущая цена', 'key': 'current_price',
+            {'header': 'Текущая', 'key': 'current_price',
              'display_key': 'price_display', 'align': 'right'},
             {'header': 'Стоимость', 'key': 'total_value', 'align': 'right',
              'fmt': ui_kit.format_number},
@@ -672,7 +675,8 @@ class AssetsView(QWidget):
 
         # Таблица + плавающая подсказка поиска.
         self.model = _AssetsTableModel(self._asset_columns(), [],
-                                       row_colors=self._row_colors)
+                                       row_colors=self._row_colors,
+                                       cell_colors=self._cell_colors)
         self.table = ui_kit.make_table(self.model, multi_select=True)
         # Групповые строки счетов рисует делегат одной полосой на всю
         # ширину таблицы (у QTableView нет setSpan — это метод QTableWidget).
@@ -684,6 +688,11 @@ class AssetsView(QWidget):
         header.setStretchLastSection(False)
         for i, width in enumerate(_COLUMN_WIDTHS):
             header.resizeSection(i, width)
+        # Сортировка по умолчанию при открытии вкладки — «Доля, %» по
+        # убыванию (А.6): индикатор на заголовке; строки модели сортируются
+        # внутри групп, а set_rows при каждой пересборке сохраняет текущий
+        # порядок сортировки.
+        self.table.sortByColumn(1, Qt.DescendingOrder)
         self.table.doubleClicked.connect(lambda _=None: self._sell_asset())
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._show_context_menu)
@@ -719,17 +728,35 @@ class AssetsView(QWidget):
         layout.addLayout(status_row)
 
     def _row_colors(self, row, _index):
-        """Цвета строк: заголовки групп, рост/падение, кандидат на продажу."""
+        """Цвета строк: заголовки групп и жёлтая строка просадки (А.5).
+
+        Построчная покраска роста/падения (cmp_up/cmp_down) отменена —
+        признак знака живёт в одной ячейке «Изм.%» (А.4, см. _cell_colors).
+        """
         if row.get('kind') == 'group':
             return (ui_theme_qt.SURFACE_2, ui_theme_qt.TEXT_2)
-        tag = row.get('cmp_tag')
-        if tag == 'drawdown_alert':
-            return (ui_theme_qt.WARNING_SOFT, ui_theme_qt.WARNING_TEXT)
-        if tag == 'cmp_up':
-            return (ui_theme_qt.ACCENT_SOFT, ui_theme_qt.ACCENT_STRONG)
-        if tag == 'cmp_down':
-            return (ui_theme_qt.DANGER_SOFT, ui_theme_qt.DANGER)
+        if row.get('cmp_tag') == 'drawdown_alert':
+            return (ui_theme_qt.DRAWDOWN_ROW, ui_theme_qt.WARNING_TEXT)
         return None
+
+    def _cell_colors(self, row, _index, col):
+        """Цвета ячеек: «Изм.%» — по знаку (А.4).
+
+        Положительное — зелёный оттенок, отрицательное — красный, ноль
+        или пусто — без цвета. Красится только ячейка «Изм.%», не строка.
+        На жёлтой строке просадки ячейка не подкрашивается: фон строки
+        сильнее цвета ячейки (приоритет А.5).
+        """
+        if col.get('key') != 'chg_val':
+            return None
+        if row.get('kind') != 'asset' or row.get('cmp_tag') == 'drawdown_alert':
+            return None
+        chg = row.get('chg_val')
+        if chg is None or chg == 0:
+            return None
+        if chg > 0:
+            return (ui_theme_qt.ACCENT_SOFT, ui_theme_qt.ACCENT_STRONG)
+        return (ui_theme_qt.DANGER_SOFT, ui_theme_qt.DANGER)
 
     def _set_status(self, text):
         self.status.setText(text)
@@ -1034,9 +1061,17 @@ class AssetsView(QWidget):
         if current_price > 0 and direction:
             price_str = f"{price_str} {direction}"
 
-        # Уровень листинга
-        list_level = asset["list_level"]
-        list_level_display = str(list_level) if list_level is not None else "—"
+        # Изм.% — изменение текущей цены относительно средней цены покупки:
+        # (текущая − средняя) / средняя × 100. Считается на лету при
+        # отрисовке, в БД не хранится; отрицательные — со знаком минус.
+        # Нет средней или текущей цены — «—» (без цвета, см. А.4).
+        avg_price = asset["avg_price"] or 0
+        if avg_price > 0 and current_price > 0:
+            chg_val = (current_price - avg_price) / avg_price * 100.0
+            chg_display = f"{chg_val:.1f}".replace('.', ',')
+        else:
+            chg_val = None
+            chg_display = "—"
 
         # Лот: для облигаций — стоимость (номинал × размер),
         # для акций/ETF — размер лота (штук)
@@ -1064,25 +1099,18 @@ class AssetsView(QWidget):
             aci_str = "—"
             aci_val = None
 
-        # Сравнение текущей цены со средней ценой покупки (доходность после
-        # покупки). Цены в одном масштабе (валюта бумаги; облигации — % от
-        # номинала), поэтому сравниваем напрямую. Зелёный — выросла, красный
-        # — упала. Кандидат на продажу — срабатывание любого включённого
-        # лимита просадки.
+        # Кандидат на продажу — срабатывание любого включённого лимита
+        # просадки: вся строка красится жёлтым (А.5). Цены в одном масштабе
+        # (валюта бумаги; облигации — % от номинала), поэтому сравниваем
+        # напрямую. Знак изменения цены живёт в ячейке «Изм.%» (А.4) —
+        # построчная покраска роста/падения отменена.
         cmp_tag = None
         if self._compare_check.isChecked():
             avg = asset["avg_price"] or 0
             curr = asset["current_price"] or 0
             if avg > 0 and curr > 0:
-                diff_pct = (curr - avg) / avg * 100.0
-                # 1) Кандидат на продажу — срабатывание лимита просадки
                 if self._is_drawdown_alert(asset, avg, curr, currency, rates):
                     cmp_tag = 'drawdown_alert'
-                # 2) Обычная подсветка роста/падения
-                elif diff_pct > 1.0:
-                    cmp_tag = 'cmp_up'
-                elif diff_pct < -1.0:
-                    cmp_tag = 'cmp_down'
 
         return {
             'kind': 'asset',
@@ -1093,8 +1121,8 @@ class AssetsView(QWidget):
             'coupon_display': coupon_display,
             'coupon_val': cp,
             'asset_type': display_type,
-            'list_level_display': list_level_display,
-            'list_level': list_level,
+            'chg_display': chg_display,
+            'chg_val': chg_val,
             'quantity': asset["quantity"],
             'lot_display': lot_display,
             'lot_val': lot_val,

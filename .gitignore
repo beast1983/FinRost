@@ -9,6 +9,8 @@ app_config.json
 
 # Архивы / резервные копии
 Archiv/*.zip
+# Автоматические копии БД перед миграциями (db_schema._backup_database)
+investments.db.backup_*
 
 # Лишние файлы
 opencode.json

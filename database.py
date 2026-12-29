@@ -947,8 +947,8 @@ def _revert_sell_position(cursor, account_id, asset_id, ticker, qty, price,
         INSERT INTO assets
             (ticker, name, asset_type, quantity, avg_price, broker_id,
              purchase_date, created_at, currency_id, face_value, lot_size,
-             lot_value, list_level)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+             lot_value)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (ticker, name, asset_type, qty, price, account_id,
           tx_date, now, currency_id or 1, fv, lot_size, fv))
 
@@ -1124,8 +1124,8 @@ def add_asset(ticker, asset_type, quantity, price, purchase_date, account_id=Non
 
     cursor.execute("""
         INSERT INTO assets
-            (ticker, name, asset_type, quantity, avg_price, broker_id, purchase_date, created_at, currency_id, face_value, lot_size, lot_value, list_level)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            (ticker, name, asset_type, quantity, avg_price, broker_id, purchase_date, created_at, currency_id, face_value, lot_size, lot_value)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (ticker, name, asset_type, quantity, price, account_id, purchase_date, created_at, currency_id, fv, ls, fv))
     asset_id = cursor.lastrowid
 
@@ -2071,7 +2071,7 @@ def calculate_total_in_rubles(quantity, avg_price, currency_id, rates, asset_typ
 #  Prices
 # ================================================================
 
-def update_asset_price(asset_id, current_price, last_update, face_value=None, lot_size=None, lot_value=None, list_level=None, coupon_percent=None, aci=None):
+def update_asset_price(asset_id, current_price, last_update, face_value=None, lot_size=None, lot_value=None, coupon_percent=None, aci=None):
     """Обновить текущую цену, дату и (опционально) метаданные облигации.
 
     Может вызываться из фонового потока обновления цен, поэтому write
@@ -2096,9 +2096,6 @@ def update_asset_price(asset_id, current_price, last_update, face_value=None, lo
             if lot_value is not None:
                 sets.append("lot_value = ?")
                 params.append(lot_value)
-            if list_level is not None:
-                sets.append("list_level = ?")
-                params.append(list_level)
             if coupon_percent is not None:
                 sets.append("coupon_percent = ?")
                 params.append(coupon_percent)
