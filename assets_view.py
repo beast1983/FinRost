@@ -98,6 +98,45 @@ _TOOLBAR_GAP = 24    # визуальный отступ между группа
 _TOOLBAR_VGAP = 8    # вертикальный зазор при переносе второй группы
 
 
+def _drawdown_alert(asset, avg, curr, currency, rates, dd):
+    """Срабатывание любого включённого (>0) лимита просадки (кандидат на
+    продажу).
+
+    Акции/ETF: падение % от цены покупки ИЛИ падение ₽ за одну бумагу
+    (в валюте цены, переведённой в рубли). Облигации: те же два ИЛИ
+    критическая цена — текущая цена (% номинала) ≤ заданной. Цены в одном
+    масштабе (валюта бумаги; облигации — % от номинала), поэтому
+    сравниваются напрямую. Используется и «Активами» (жёлтая строка, А.5),
+    и «Обзором» (карточка «Кандидаты на продажу»).
+    """
+    drop_pct = (avg - curr) / avg * 100.0
+    fx = 1.0
+    if currency == "USD":
+        fx = rates.get("USD", 90.0)
+    elif currency == "EUR":
+        fx = rates.get("EUR", 100.0)
+    elif currency == "CNY":
+        fx = rates.get("CNY", 12.0)
+
+    if asset["asset_type"] == "облигация":
+        if dd['dd_bond_pct'] > 0 and drop_pct >= dd['dd_bond_pct']:
+            return True
+        if dd['dd_bond_money'] > 0:
+            fv = asset["face_value"] or 1000
+            if (avg - curr) / 100.0 * fv * fx >= dd['dd_bond_money']:
+                return True
+        if dd['dd_bond_critical'] > 0 and curr <= dd['dd_bond_critical']:
+            return True
+        return False
+
+    # Акции и ETF
+    if dd['dd_stock_pct'] > 0 and drop_pct >= dd['dd_stock_pct']:
+        return True
+    if dd['dd_stock_money'] > 0 and (avg - curr) * fx >= dd['dd_stock_money']:
+        return True
+    return False
+
+
 def _fmt_dd(value):
     """Число лимита без лишних нулей: 20.0 → '20', 2.5 → '2.5'."""
     return f"{value:g}"
@@ -188,8 +227,9 @@ class _AssetsTableModel(ui_kit.TableModel):
 
     def data(self, index, role=Qt.DisplayRole):
         # Колонки с display_key показывают заранее посчитанную строку
-        # (стрелка направления, «нет данных», «[старая]»), а сортировка
-        # всё равно идёт по ключу колонки (сырое значение).
+        # (стрелка направления, «нет данных»), а сортировка всё равно
+        # идёт по ключу колонки (сырое значение). Подсказки (ToolTipRole,
+        # В.3) обслуживает базовая TableModel по tooltip_key.
         if role == Qt.DisplayRole and index.isValid():
             col = self.columns[index.column()]
             display_key = col.get('display_key')
@@ -601,8 +641,10 @@ class AssetsView(QWidget):
         """Описание 14 колонок.
 
         key — сырое значение для сортировки; display_key — заранее
-        посчитанная строка отображения (стрелка направления, «нет данных»,
-        «[старая]»); fmt — формат числа при отсутствии display_key.
+        посчитанная строка отображения (стрелка направления, «нет данных»);
+        tooltip_key — ключ строки с подсказкой ячейки (В.3: пометка
+        устаревшей цены спрятана в tooltip, в ячейке — чистая дата);
+        fmt — формат числа при отсутствии display_key.
         «Изм.%» — изменение текущей цены относительно средней цены покупки:
         считается на лету при отрисовке, в БД не хранится (key — сырое
         число для сортировки, display_key — готовая строка для показа).
@@ -629,7 +671,8 @@ class AssetsView(QWidget):
             {'header': 'НКД, ₽', 'key': 'aci_val',
              'display_key': 'aci_display', 'align': 'right'},
             {'header': 'Дата обновления', 'key': 'last_update',
-             'display_key': 'update_display', 'align': 'center'},
+             'display_key': 'update_display', 'tooltip_key': 'update_tooltip',
+             'align': 'center'},
             {'header': 'Дата покупки', 'key': 'purchase_date',
              'align': 'center'},
             {'header': 'Валюта', 'key': 'currency', 'align': 'center'},
@@ -844,39 +887,8 @@ class AssetsView(QWidget):
             return True
 
     def _is_drawdown_alert(self, asset, avg, curr, currency, rates):
-        """Проверить лимиты просадки: срабатывание любого включённого (>0) критерия.
-
-        Акции/ETF: падение % от цены покупки ИЛИ падение ₽ за одну бумагу
-        (в валюте цены, переведённой в рубли). Облигации: те же два ИЛИ
-        критическая цена — текущая цена (% номинала) ≤ заданной.
-        """
-        dd = self._dd
-        drop_pct = (avg - curr) / avg * 100.0
-        fx = 1.0
-        if currency == "USD":
-            fx = rates.get("USD", 90.0)
-        elif currency == "EUR":
-            fx = rates.get("EUR", 100.0)
-        elif currency == "CNY":
-            fx = rates.get("CNY", 12.0)
-
-        if asset["asset_type"] == "облигация":
-            if dd['dd_bond_pct'] > 0 and drop_pct >= dd['dd_bond_pct']:
-                return True
-            if dd['dd_bond_money'] > 0:
-                fv = asset["face_value"] or 1000
-                if (avg - curr) / 100.0 * fv * fx >= dd['dd_bond_money']:
-                    return True
-            if dd['dd_bond_critical'] > 0 and curr <= dd['dd_bond_critical']:
-                return True
-            return False
-
-        # Акции и ETF
-        if dd['dd_stock_pct'] > 0 and drop_pct >= dd['dd_stock_pct']:
-            return True
-        if dd['dd_stock_money'] > 0 and (avg - curr) * fx >= dd['dd_stock_money']:
-            return True
-        return False
+        """Обёртка над модульной функцией _drawdown_alert (лимиты из self._dd)."""
+        return _drawdown_alert(asset, avg, curr, currency, rates, self._dd)
 
     # -- обновление таблицы ------------------------------------------------------
 
@@ -1047,11 +1059,15 @@ class AssetsView(QWidget):
         # Проверяем актуальность цены
         is_stale = self._is_price_stale(last_update)
 
+        # В.3: в ячейке — чистая дата (колонка уже на 117 px), а пометка
+        # устаревшей цены спрятана в tooltip ячейки (tooltip_key колонки).
+        update_tooltip = None
         if current_price > 0:
             price_str = ui_kit.format_number(current_price)
             update_display = last_update[:10] if last_update else "never"
-            if is_stale:
-                update_display += " [старая]"
+            if is_stale and last_update:
+                update_tooltip = (f"Цена устарела: не обновлялась "
+                                  f"с {last_update[:10]}")
         else:
             price_str = "нет данных"
             update_display = "never"
@@ -1133,6 +1149,7 @@ class AssetsView(QWidget):
             'aci_display': aci_str,
             'aci_val': aci_val,
             'update_display': update_display,
+            'update_tooltip': update_tooltip,
             'last_update': last_update,
             'purchase_date': asset["purchase_date"],
             'currency': currency,

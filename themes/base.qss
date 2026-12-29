@@ -15,7 +15,7 @@
        @danger @danger_soft @warning @warning_text
        @warning_soft @warning_hover @info @info_soft @purple
        @sidebar @sidebar_border @sidebar_text @sidebar_hover
-       @sidebar_active @sidebar_active_text
+       @sidebar_active @sidebar_active_text @sidebar_active_soft
        @sidebar_title @sidebar_subtitle
    Шрифтовые токены (из секции "fonts", подставляются с единицей pt):
        @base_pt @small_pt @title_pt @metric_pt @display_pt
@@ -375,7 +375,10 @@ QRadioButton::indicator:disabled {
    - правило ::item допустимо только без фона и рамок: border-bottom на ::item
      тоже переводит отрисовку ячеек на путь QSS и гасит BackgroundRole;
    - выделение оформляется свойствами selection-background-color/selection-color
-     (пиксель-identично правилу ::item:selected — держим свойство, правил меньше). */
+     (пиксель-identично правилу ::item:selected — держим свойство, правил меньше);
+    - Б.3: цвет выделения — мягкий оттенок активного пункта сайдбара
+      @sidebar_active_soft: в каждой теме свой (светло-бирюзовый,
+      светло-зелёный, тёмный), hex в QSS не хардкодится. */
 
 QTableView {
     background-color: @surface;
@@ -384,7 +387,7 @@ QTableView {
     gridline-color: @border;
     border: 1px solid @border;
     border-radius: 8px;
-    selection-background-color: @accent_soft;
+    selection-background-color: @sidebar_active_soft;
     selection-color: @text;
     outline: none;
 }
@@ -396,14 +399,17 @@ QTableView::item {
 QHeaderView {
     background-color: @surface_2;
     border: none;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
 }
 
 QHeaderView::section {
-    background-color: @surface_2;
+    background-color: transparent;
     color: @text_2;
     font-weight: bold;
     font-size: @small_pt;
-    padding: 6px 8px;
+    /* В.5: высота шапки уменьшена по просьбе пользователя (6px → 3px). */
+    padding: 3px 8px;
     border: none;
     border-bottom: 1px solid @border;
     border-right: 1px solid @border;
@@ -412,6 +418,13 @@ QHeaderView::section {
 QHeaderView::section:hover {
     color: @text;
 }
+
+/* Б.1: верхние углы шапки скруглены под радиус рамки таблицы
+   (8px внешний − 1px рамка = 7px внутренний). Радиус задан виджету
+   QHeaderView, а секции — с прозрачным фоном, иначе они перекрывают
+   углы: псевдосостояния :first/:last у QHeaderView::section в Qt 6.12
+   радиус не дают (проверено пиксель-пробой). Фон шапки целиком рисуется
+   виджетом — зебра и разделители секций не затрагиваются. */
 
 QTableCornerButton::section {
     background-color: @surface_2;

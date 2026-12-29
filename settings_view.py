@@ -54,6 +54,7 @@ from database import (
     update_ticker_from_moex, convert_placeholder_tickers,
     get_db_path, backup_database,
     get_drawdown_settings, set_drawdown_settings,
+    get_portfolio_goal, set_portfolio_goal,
     upsert_rate_history, get_rate_history, get_rate_history_years,
     _write_lock,
 )
@@ -242,10 +243,12 @@ class GeneralSettingsTab(QWidget):
         self.dd_bond_pct_edit = QLineEdit("0")
         self.dd_bond_money_edit = QLineEdit("0")
         self.dd_bond_critical_edit = QLineEdit("80")
+        self.goal_edit = QLineEdit()
         self.quik_broker_combo = QComboBox()
         self._broker_map = {}
         self._create_ui()
         self._load_drawdown_settings()
+        self._load_goal()
         self._populate_brokers()
         self._init_theme_combo()
 
@@ -275,6 +278,9 @@ class GeneralSettingsTab(QWidget):
                                               self._save_drawdown_settings))
         save_row.addStretch(1)
         layout.addLayout(save_row)
+
+        # ─── Цель портфеля (В.2): сумма-цель для прогресс-бара «Обзора» ───
+        layout.addWidget(self._build_goal_card())
 
         # ─── Импорт заявок QUIK ───
         layout.addWidget(self._build_quik_card())
@@ -306,6 +312,35 @@ class GeneralSettingsTab(QWidget):
             row.addWidget(QLabel(label_text), 1)
             row.addWidget(edit)
             card_layout.addLayout(row)
+
+        return card
+
+    def _build_goal_card(self):
+        """Карточка «Цель портфеля» (В.2): сумма-цель для «Обзора»."""
+        card = ui_kit.Card()
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(10, 10, 10, 10)
+        card_layout.setSpacing(6)
+
+        title_label = QLabel("Цель портфеля")
+        title_label.setObjectName('cardTitle')
+        card_layout.addWidget(title_label)
+
+        hint = ui_kit.MutedLabel(
+            "Сумма-цель портфеля, ₽. На «Обзоре» показывается прогресс-баром.\n"
+            "Пусто — цель не задана.")
+        hint.setWordWrap(True)
+        card_layout.addWidget(hint)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Сумма-цель, ₽:"), 1)
+        self.goal_edit.setMaximumWidth(160)
+        row.addWidget(self.goal_edit)
+        row.addSpacing(6)
+        row.addWidget(ui_kit.make_button('Сохранить', 'success',
+                                         self._save_goal))
+        row.addStretch(1)
+        card_layout.addLayout(row)
 
         return card
 
@@ -406,6 +441,33 @@ class GeneralSettingsTab(QWidget):
         set_drawdown_settings(*values)
         QMessageBox.information(self, 'Сохранено', "Лимиты просадки сохранены.")
 
+    # -- цель портфеля (В.2) ---------------------------------------------------------
+
+    def _load_goal(self):
+        try:
+            goal = get_portfolio_goal()
+        except Exception:
+            goal = None
+        if goal:
+            self.goal_edit.setText(ui_kit.format_number(goal))
+
+    def _save_goal(self):
+        text = self.goal_edit.text().strip()
+        if not text:
+            set_portfolio_goal(None)
+            QMessageBox.information(self, 'Сохранено',
+                                    "Цель портфеля очищена.")
+            return
+        val = _parse_number(text)
+        if val is None or val <= 0:
+            QMessageBox.critical(
+                self, 'Ошибка',
+                "Введите сумму-цель положительным числом или оставьте поле "
+                "пустым, чтобы очистить цель.")
+            return
+        set_portfolio_goal(val)
+        QMessageBox.information(self, 'Сохранено', "Цель портфеля сохранена.")
+
     # -- брокеры и QUIK ------------------------------------------------------------
 
     def _populate_brokers(self):
@@ -475,19 +537,35 @@ class GeneralSettingsTab(QWidget):
 
     # -- тема оформления --------------------------------------------------------------
 
+    # Понятные названия тем (Б.4): в выпадающем списке — человекочитаемое,
+    # внутреннее имя хранится в itemData. Фиксированный порядок: светлая
+    # бирюзовая → светлая зелёная → тёмная; дополнительные темы из
+    # themes/*.json добавляются в конец сырыми именами.
+    _THEME_LABELS = (
+        ('light', 'Светлая бирюзовая'),
+        ('light_green', 'Светлая зелёная'),
+        ('dark', 'Тёмная'),
+    )
+
     def _init_theme_combo(self):
         themes = ui_theme_qt.available_themes()
         current = app_config.load_config().get('theme', 'light')
         if current not in themes:
             current = 'light'
-        self.theme_combo.addItems(themes)
-        self.theme_combo.setCurrentText(current)
+        known = dict(self._THEME_LABELS)
+        ordered = [(name, known[name]) for name in known if name in themes]
+        ordered += [(name, name) for name in themes if name not in known]
+        for name, label in ordered:
+            self.theme_combo.addItem(label, name)
+        self.theme_combo.setCurrentIndex(
+            max(0, self.theme_combo.findData(current)))
         # Подключаем после заполнения — иначе текущая тема «переключилась» бы
         # ещё на этапе сборки вкладки.
-        self.theme_combo.currentTextChanged.connect(self._on_theme_changed)
+        self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
 
-    def _on_theme_changed(self, name):
+    def _on_theme_changed(self, index):
         """Смена темы: сохранить в конфиг, применить, перерисовать график."""
+        name = self.theme_combo.itemData(index)
         if not name:
             return
         cfg = app_config.load_config()

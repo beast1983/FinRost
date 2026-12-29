@@ -574,6 +574,9 @@ class TableModel(QAbstractTableModel):
         key      — ключ строки (dict/sqlite3.Row) для значений и сортировки;
         align    — 'left' (по умолчанию) / 'right' (суммы) / 'center';
         fmt      — колбэк value -> str для DisplayRole (по умолчанию str());
+        tooltip_key — ключ строки с текстом подсказки ячейки (ToolTipRole;
+                   В.3: пометка устаревшей цены в «Активах»); нет — без
+                   подсказки;
         sort_key — колбэк value -> сырое число/дата для сортировки (sort()).
     rows — список dict/sqlite3.Row (например, результат fetchall()).
     row_colors — колбэк (row, index) -> (bg, fg) либо None: цветные строки
@@ -631,6 +634,13 @@ class TableModel(QAbstractTableModel):
         if role == Qt.TextAlignmentRole:
             return _ALIGNMENTS.get(col.get('align', 'left'),
                                    _ALIGNMENTS['left'])
+        if role == Qt.ToolTipRole:
+            # В.3: подсказка ячейки — необязательный 'tooltip_key' колонки.
+            tkey = col.get('tooltip_key')
+            if not tkey:
+                return None
+            tip = _cell(row, tkey)
+            return None if tip is None else str(tip)
         if role in (Qt.BackgroundRole, Qt.ForegroundRole):
             # Цвет ячейки важнее цвета строки: cell_colors перекрывает
             # row_colors для конкретной ячейки (вернул None — цвет строки).

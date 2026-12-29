@@ -1,8 +1,8 @@
 """ФинРост — точка входа и главное окно (Qt / PySide6).
 
 Каркас окна — сайдбар с навигацией и селектором счёта, область
-контента. View перенесены на этапах 2.1–2.5 (Счета, Активы, Транзакции,
-Срезы, Анализ) и этапе 3 (Настройки).
+контента. View перенесены на этапах 2.1–2.5 (Счета, Активы,
+Транзакции, Срезы, Анализ), этапе 3 (Настройки) и этапе В (Обзор).
 
 Брендинг живёт только в заголовке окна: setWindowTitle («ФинРост X.Y.Z —
 Учёт инвестиций») + setWindowIcon (логотип из base64); в сайдбаре
@@ -43,6 +43,7 @@ from accounts_view import AccountsView
 from analysis_view import AnalysisView
 from assets_view import AssetsView
 from cuts_view import CutsView
+from overview_view import OverviewView
 from settings_view import SettingsView
 from transactions_view import TransactionsView
 from app_config import get_db_path as config_db_path
@@ -141,7 +142,7 @@ class MainWindow(QMainWindow):
         self._build_layout()
         self._update_account_combo()
 
-        # Показываем счета по умолчанию.
+        # Показываем «Обзор» по умолчанию (первый пункт навигации).
         self.show_section(0)
 
     # -- сборка макета --------------------------------------------------------
@@ -173,7 +174,7 @@ class MainWindow(QMainWindow):
         root.addWidget(right, 1)
 
     def _build_sidebar(self):
-        """Селектор счёта над меню, 6 пунктов; «Настройки» прижаты к низу.
+        """Селектор счёта над меню, 7 пунктов; «Настройки» прижаты к низу.
 
         Логотип и подпись «ФинРост — учёт инвестиций» убраны: брендинг
         живёт только в заголовке окна (setWindowTitle + setWindowIcon).
@@ -194,7 +195,7 @@ class MainWindow(QMainWindow):
         side.addWidget(self.account_combo)
         side.addSpacing(14)
 
-        self.menu_titles = ['Счета', 'Активы', 'Транзакции',
+        self.menu_titles = ['Обзор', 'Счета', 'Активы', 'Транзакции',
                             'Срезы', 'Анализ', 'Настройки']
         self.menu_buttons = []
         group = QButtonGroup(self)
@@ -273,33 +274,37 @@ class MainWindow(QMainWindow):
                 child.deleteLater()
         # Обнуляем ссылки на представления, чтобы обработчики смены счёта
         # не пытались обновить уже уничтоженные.
-        for name in ('accounts_view', 'assets_view', 'transactions_view',
-                     'cuts_view', 'analysis_view', 'settings_view'):
+        for name in ('overview_view', 'accounts_view', 'assets_view',
+                     'transactions_view', 'cuts_view', 'analysis_view',
+                     'settings_view'):
             if hasattr(self, name):
                 setattr(self, name, None)
 
     def show_section(self, index):
-        """Показать раздел. Перенесённые view: Счета (2.1), Активы (2.4),
+        """Показать раздел. View: Обзор (В), Счета (2.1), Активы (2.4),
         Транзакции (2.2), Срезы (2.3), Анализ (2.5), Настройки (3)."""
         self.clear_content()
         if index == 0:
+            self.overview_view = OverviewView(self.content_frame, controller=self)
+            self.content_layout.addWidget(self.overview_view)
+        elif index == 1:
             self.accounts_view = AccountsView(self.content_frame, controller=self)
             self.content_layout.addWidget(self.accounts_view)
-        elif index == 1:
+        elif index == 2:
             self.assets_view = AssetsView(self.content_frame, controller=self)
             self.content_layout.addWidget(self.assets_view)
-        elif index == 2:
+        elif index == 3:
             self.transactions_view = TransactionsView(self.content_frame,
                                                       controller=self)
             self.content_layout.addWidget(self.transactions_view)
-        elif index == 3:
+        elif index == 4:
             self.cuts_view = CutsView(self.content_frame, controller=self)
             self.content_layout.addWidget(self.cuts_view)
-        elif index == 4:
+        elif index == 5:
             self.analysis_view = AnalysisView(self.content_frame,
                                               controller=self)
             self.content_layout.addWidget(self.analysis_view)
-        elif index == 5:
+        elif index == 6:
             self.settings_view = SettingsView(self.content_frame,
                                               controller=self)
             self.content_layout.addWidget(self.settings_view)

@@ -28,6 +28,7 @@
         "sidebar_hover": "#3a4049",
         "sidebar_active": "#22c1ae",
         "sidebar_active_text": "#0d2430",
+        "sidebar_active_soft": "#2a554e",
         "sidebar_title": "#dfe5ee",
         "sidebar_subtitle": "#8d9aac"
     },

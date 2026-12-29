@@ -72,6 +72,7 @@ _EMBEDDED = {
             'sidebar_hover': '#eef3f9',
             'sidebar_active': '#0e7490',
             'sidebar_active_text': '#ffffff',
+            'sidebar_active_soft': '#d8ecf2',
             'sidebar_title': '#16324a',
             'sidebar_subtitle': '#71829a',
         },
@@ -111,6 +112,7 @@ _EMBEDDED = {
             'sidebar_hover': '#3a4049',
             'sidebar_active': '#22c1ae',
             'sidebar_active_text': '#0d2430',
+            'sidebar_active_soft': '#2a554e',
             'sidebar_title': '#dfe5ee',
             'sidebar_subtitle': '#8d9aac',
         },
@@ -334,6 +336,7 @@ SIDEBAR_TEXT = _APPLIED_THEME['colors']['sidebar_text']
 SIDEBAR_HOVER = _APPLIED_THEME['colors']['sidebar_hover']
 SIDEBAR_ACTIVE = _APPLIED_THEME['colors']['sidebar_active']
 SIDEBAR_ACTIVE_TEXT = _APPLIED_THEME['colors']['sidebar_active_text']
+SIDEBAR_ACTIVE_SOFT = _APPLIED_THEME['colors']['sidebar_active_soft']
 SIDEBAR_TITLE = _APPLIED_THEME['colors']['sidebar_title']
 SIDEBAR_SUBTITLE = _APPLIED_THEME['colors']['sidebar_subtitle']
 

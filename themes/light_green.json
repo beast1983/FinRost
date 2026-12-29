@@ -1,0 +1,43 @@
+{
+    "name": "light_green",
+    "comment": "Светлая зелёная тема ФинРост (Б.4). Структура как у светлой бирюзовой (light), но активный пункт меню и акценты — зелёные (#15803d / #16a34a); нейтральные цвета с зелёным подтоном. Функциональные цвета (danger/warning/info) — как в light.",
+    "colors": {
+        "bg": "#f2f7f3",
+        "surface": "#ffffff",
+        "surface_2": "#f5faf6",
+        "border": "#dfe9e1",
+        "text": "#122016",
+        "text_2": "#5d6f61",
+        "accent": "#16a34a",
+        "accent_strong": "#15803d",
+        "accent_soft": "#e9f7ee",
+        "on_accent": "#ffffff",
+        "danger": "#c2413b",
+        "danger_soft": "#fdecec",
+        "warning": "#f59e0b",
+        "warning_text": "#9a6b06",
+        "warning_soft": "#fef8e0",
+        "warning_hover": "#fde68a",
+        "drawdown_row": "#fcf4d3",
+        "info": "#1d5fa8",
+        "info_soft": "#dbeafe",
+        "purple": "#7c3aed",
+        "sidebar": "#ffffff",
+        "sidebar_border": "#dce8de",
+        "sidebar_text": "#33513b",
+        "sidebar_hover": "#eef6f0",
+        "sidebar_active": "#15803d",
+        "sidebar_active_text": "#ffffff",
+        "sidebar_active_soft": "#d9ecdd",
+        "sidebar_title": "#1a3a24",
+        "sidebar_subtitle": "#6f8a76"
+    },
+    "fonts": {
+        "family": "Segoe UI",
+        "base": 10,
+        "small": 9,
+        "title": 16,
+        "metric": 22,
+        "display": 12
+    }
+}

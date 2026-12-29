@@ -1964,6 +1964,47 @@ def set_drawdown_settings(stock_pct, stock_money, bond_pct, bond_money, bond_cri
         conn.close()
 
 
+def get_portfolio_goal():
+    """Сумма-цель портфеля, ₽ (этап В.2); None — цель не задана.
+
+    Хранится в таблице settings под ключом 'portfolio_goal' — схема БД
+    не мигрируется, таблица «ключ-значение» уже существует.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT setting_value FROM settings WHERE setting_key = 'portfolio_goal'")
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return None
+    try:
+        value = float(row["setting_value"])
+    except (ValueError, TypeError):
+        return None
+    return value if value > 0 else None
+
+
+def set_portfolio_goal(value):
+    """Сохранить сумму-цель портфеля, ₽; None или ≤0 — очистить цель."""
+    today = datetime.now().strftime("%Y-%m-%d")
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        if value is None or value <= 0:
+            cursor.execute(
+                "DELETE FROM settings WHERE setting_key = 'portfolio_goal'")
+        else:
+            cursor.execute("""
+                INSERT INTO settings (setting_key, setting_value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(setting_key) DO UPDATE SET setting_value = ?, updated_at = ?
+            """, ('portfolio_goal', str(value), today, str(value), today))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def get_exchange_rates():
     """Получить курсы валют из настроек."""
     conn = get_connection()
