@@ -4,6 +4,8 @@
 Цвета и шрифты живут в themes/*.json, структура стилей — в themes/base.qss;
 QSS генерируется при запуске подстановкой токенов — один источник правды,
 статические light.qss/dark.qss не плодим (обоснование — план, раздел 2.4).
+Акценты accent/accent_strong/accent_soft описывают тему и фирменные элементы;
+positive/positive_soft — независимый семантический зелёный для прибыли.
 
 ВНИМАНИЕ — чтение констант: после apply_theme(...) значения BG, SURFACE, ...
 обновляются в этом модуле, поэтому читать их надо через модуль
@@ -53,9 +55,11 @@ _EMBEDDED = {
             'border': '#e4e9f1',
             'text': '#0f172a',
             'text_2': '#5f6b7a',
-            'accent': '#10b981',
-            'accent_strong': '#12805c',
-            'accent_soft': '#e9f8f1',
+            'accent': '#0e7490',
+            'accent_strong': '#155e75',
+            'accent_soft': '#d8ecf2',
+            'positive': '#12805c',
+            'positive_soft': '#e9f8f1',
             'on_accent': '#ffffff',
             'danger': '#c2413b',
             'danger_soft': '#fdecec',
@@ -98,6 +102,8 @@ _EMBEDDED = {
             'accent': '#22c1ae',
             'accent_strong': '#7fd6a3',
             'accent_soft': '#23402f',
+            'positive': '#7fd6a3',
+            'positive_soft': '#23402f',
             'on_accent': '#0d2430',
             'danger': '#f0948e',
             'danger_soft': '#4a2422',
@@ -189,7 +195,7 @@ QProgressBar::chunk { background-color: @accent; border-radius: 5px; }
 QMenu { background-color: @surface; color: @text; border: 1px solid @border; }
 QMenu::item:selected { background-color: @accent_soft; color: @text; }
 QLabel#metric { color: @text; font-size: @metric_pt; font-weight: bold; }
-QLabel[metric="success"] { color: @accent_strong; }
+QLabel[metric="success"] { color: @positive; }
 QLabel[metric="danger"] { color: @danger; }
 QLabel[class="muted"] { color: @text_2; }
 """
@@ -324,6 +330,8 @@ TEXT_2 = _APPLIED_THEME['colors']['text_2']
 ACCENT = _APPLIED_THEME['colors']['accent']
 ACCENT_STRONG = _APPLIED_THEME['colors']['accent_strong']
 ACCENT_SOFT = _APPLIED_THEME['colors']['accent_soft']
+POSITIVE = _APPLIED_THEME['colors']['positive']
+POSITIVE_SOFT = _APPLIED_THEME['colors']['positive_soft']
 ON_ACCENT = _APPLIED_THEME['colors']['on_accent']
 DANGER = _APPLIED_THEME['colors']['danger']
 DANGER_SOFT = _APPLIED_THEME['colors']['danger_soft']

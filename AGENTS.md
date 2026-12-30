@@ -16,7 +16,6 @@ FinRost (ФинРост) — a Russian-language desktop app for personal investm
 - `performance.py` — pure-Python TWR/XIRR math; `api_client.py` — ЦБ РФ + MOEX ISS HTTP; `quik_import.py` — QUIK XLSX import.
 - `snapshot_guard.py` — monthly snapshot save flow and the second «Обновить цены» path (progress dialog), used by «Обзор» and «Срезы». Price refresh therefore exists in TWO places: `_PriceFetchWorker` (assets_view, the button) and `_SnapshotPriceWorker` (snapshot_guard) — features added to the refresh cycle must usually go into both.
 - `ui_kit.py` — shared widget kit (Card, make_button, read-only TableModel, make_table, MutedLabel); `ui_theme_qt.py` + `themes/` — QSS theming (light/dark), applied in `main()` before the window is created. Build views from ui_kit helpers, not raw Qt widgets.
-- `www/` — local, gitignored planning docs: feature plans with «Прогресс» checklists live there (e.g. `www/OFZ.md`), progress is tracked in those files, not in commits.
 
 ## Qt conventions
 

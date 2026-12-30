@@ -1,6 +1,6 @@
 {
     "name": "light",
-    "comment": "Светлая тема ФинРост. Значения сверены с макетом www/finrost_ui_preview.html (вариант A): белая боковая панель, активный пункт — бирюзовый #0e7490.",
+    "comment": "Светлая тема ФинРост. Бирюзовый акцент для кнопок и элементов темы (#0e7490); зелёный профит вынесен в отдельные токены positive/positive_soft.",
     "colors": {
         "bg": "#f2f5f9",
         "surface": "#ffffff",
@@ -8,9 +8,11 @@
         "border": "#e4e9f1",
         "text": "#0f172a",
         "text_2": "#5f6b7a",
-        "accent": "#10b981",
-        "accent_strong": "#12805c",
-        "accent_soft": "#e9f8f1",
+        "accent": "#0e7490",
+        "accent_strong": "#155e75",
+        "accent_soft": "#d8ecf2",
+        "positive": "#12805c",
+        "positive_soft": "#e9f8f1",
         "on_accent": "#ffffff",
         "danger": "#c2413b",
         "danger_soft": "#fdecec",

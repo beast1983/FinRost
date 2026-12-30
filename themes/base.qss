@@ -12,6 +12,7 @@
    Цветовые токены (из секции "colors" JSON-темы):
        @bg @surface @surface_2 @border @text @text_2
        @accent @accent_strong @accent_soft @on_accent
+       @positive @positive_soft
        @danger @danger_soft @warning @warning_text
        @warning_soft @warning_hover @info @info_soft @purple
        @sidebar @sidebar_border @sidebar_text @sidebar_hover
@@ -615,7 +616,7 @@ QLabel#metric {
 }
 
 QLabel[metric="success"] {
-    color: @accent_strong;
+    color: @positive;
     font-size: @metric_pt;
     font-weight: bold;
 }

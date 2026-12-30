@@ -25,7 +25,12 @@
 - пустое состояние «Финреза» — скрытая таблица + подпись по центру карточки
   (в tk подпись лежала внутри Treeview);
 - в «Доходах» при пустом периоде сбрасываются и список баров для hover
-  (в tk оставались бары от предыдущей отрисовки).
+  (в tk оставались бары от предыдущей отрисовки); в «Финрезе» то же самое;
+- сетка диаграмм «Доходы»/«Финрез» уходит под столбцы: set_axisbelow(True)
+  после каждого ax.clear() (дефолтный axes.axisbelow='line' рисует сетку
+  поверх патчей ax.bar);
+- hover-подсказка с суммой месяца добавлена и в «Финрез» — порт паттерна
+  «Доходов» (_create_tooltip/_on_hover/_on_leave).
 """
 
 from datetime import datetime
@@ -513,6 +518,7 @@ class IncomeTab(QWidget):
 
         if not rows:
             self.ax.clear()
+            self.ax.set_axisbelow(True)
             self._create_tooltip()
             self._bar_rects = []
             self._hover_bars = []
@@ -550,6 +556,9 @@ class IncomeTab(QWidget):
 
         # ── График (stacked bar) ──
         self.ax.clear()
+        # Сетка под столбцами: дефолтный axes.axisbelow='line' даёт сетке
+        # zorder 1.5 и рисует её поверх патчей ax.bar (zorder 1).
+        self.ax.set_axisbelow(True)
         self._create_tooltip()
         self._bar_rects = []
         self._hover_bars = []
@@ -682,7 +691,7 @@ def _deal_row_colors(row, _index):
     if profit is None:
         return None
     if profit >= 0:
-        return (None, ui_theme_qt.ACCENT_STRONG)
+        return (None, ui_theme_qt.POSITIVE)
     return (None, ui_theme_qt.DANGER)
 
 
@@ -692,6 +701,9 @@ class DealsTab(QWidget):
     def __init__(self, parent=None, controller=None):
         super().__init__(parent)
         self.controller = controller
+        self._hover_bars = []      # список (подпись «Мар 2025», сумма столбца)
+        self._tooltip = None       # аннотация-подсказка (пересоздаётся в refresh())
+        self._bar_rects = {}       # индекс месяца -> его столбец (прибыль/убыток)
         self._create_ui()
         self._update_filters()
         self.year_from_combo.currentIndexChanged.connect(
@@ -735,6 +747,11 @@ class DealsTab(QWidget):
         self.ax = self.figure.add_subplot(111)
         self.canvas = FigureCanvasQTAgg(self.figure)
         layout.addWidget(self.canvas, 3)
+
+        # Подсказка при наведении на столбец — сумма месяца (как в «Доходах»)
+        self._create_tooltip()
+        self.canvas.mpl_connect("motion_notify_event", self._on_hover)
+        self.canvas.mpl_connect("axes_leave_event", self._on_leave)
 
         # Таблица
         table_card = ui_kit.Card()
@@ -828,6 +845,11 @@ class DealsTab(QWidget):
 
         # ── График ──
         self.ax.clear()
+        # Сетка под столбцами (дефолтный axes.axisbelow='line' рисует её
+        # поверх патчей ax.bar) и подсказка заново: clear() удаляет всех
+        # artists с оси, включая аннотацию.
+        self.ax.set_axisbelow(True)
+        self._create_tooltip()
         if month_names:
             if year_from == year_to:
                 chart_title = f"Финрез — {year_from} г."
@@ -840,12 +862,24 @@ class DealsTab(QWidget):
             profit_y = [profit_values[i] for i in profit_x]
             loss_x = [i for i, p in enumerate(profit_values) if p < 0]
             loss_y = [profit_values[i] for i in loss_x]
+            self._bar_rects = {}
             if profit_x:
-                self.ax.bar(profit_x, profit_y,
-                            color=ui_theme_qt.ACCENT_STRONG, label='Прибыль')
+                profit_rects = self.ax.bar(profit_x, profit_y,
+                                            color=ui_theme_qt.POSITIVE,
+                                            label='Прибыль')
+                for i, rect in zip(profit_x, profit_rects):
+                    self._bar_rects[i] = rect
             if loss_x:
-                self.ax.bar(loss_x, loss_y, color=ui_theme_qt.DANGER,
-                            label='Убыток')
+                loss_rects = self.ax.bar(loss_x, loss_y,
+                                         color=ui_theme_qt.DANGER,
+                                         label='Убыток')
+                for i, rect in zip(loss_x, loss_rects):
+                    self._bar_rects[i] = rect
+            # Подписи для подсказки: месяц + год (при периоде за несколько
+            # лет голые «Мар» повторялись бы). У месяца ровно один столбец.
+            month_labels = [f"{name} {year}"
+                            for name, year in zip(month_names, year_labels)]
+            self._hover_bars = list(zip(month_labels, profit_values))
             self.ax.axhline(y=0, color=ui_theme_qt.TEXT_2, linewidth=0.5)
 
             _draw_year_separators(self.ax, year_labels, len(month_names))
@@ -859,6 +893,10 @@ class DealsTab(QWidget):
             self.ax.yaxis.set_major_formatter(FuncFormatter(_format_rub))
             self.ax.tick_params(axis='y', labelsize=7)
         else:
+            # Как в «Доходах»: без продаж сбрасываем и бары для hover, чтобы
+            # подсказка не ссылалась на столбцы прошлой отрисовки.
+            self._bar_rects = {}
+            self._hover_bars = []
             self.ax.set_title("Нет данных о продажах")
         ui_theme_qt.style_chart(self.figure, self.ax)
         self.canvas.draw()
@@ -918,6 +956,52 @@ class DealsTab(QWidget):
             f'Всего покупок: {buy_total_rub:.2f} ₽ | '
             f'Всего продаж: {sell_total_rub:.2f} ₽ | '
             f'Прибыль/убыток от продаж: {total_profit:+.2f} ₽')
+
+    # -- подсказка при наведении на столбец (как в IncomeTab) ---------------
+
+    def _create_tooltip(self):
+        """Создать аннотацию-подсказку на self.ax.
+
+        Вызывается после каждого ax.clear() в refresh(), т.к. clear() удаляет
+        все artists (включая аннотации) с оси.
+        """
+        self._tooltip = self.ax.annotate(
+            "", xy=(0, 0), xytext=(-15, 14), textcoords="offset points",
+            bbox=dict(boxstyle="round,pad=0.4",
+                      fc=ui_theme_qt.WARNING_SOFT,
+                      ec=ui_theme_qt.TEXT_2, lw=0.8),
+            fontsize=9, annotation_clip=False, horizontalalignment='right',
+        )
+        self._tooltip.set_visible(False)
+
+    def _on_hover(self, event):
+        """Показать всплывающую сумму месяца при наведении на его столбец."""
+        if event.inaxes != self.ax or not getattr(self, "_bar_rects", None):
+            if self._tooltip.get_visible():
+                self._tooltip.set_visible(False)
+                self.canvas.draw_idle()
+            return
+
+        for idx, rect in self._bar_rects.items():
+            if rect.contains(event)[0]:
+                label, value = self._hover_bars[idx]
+                # Привязка к курсору: подсказка чуть выше и правее мышки
+                self._tooltip.xy = (event.xdata, event.ydata)
+                self._tooltip.set_text(
+                    f"{label}:  {value:+,.2f} ₽".replace(",", " "))
+                self._tooltip.set_visible(True)
+                self.canvas.draw_idle()
+                return
+
+        if self._tooltip.get_visible():
+            self._tooltip.set_visible(False)
+            self.canvas.draw_idle()
+
+    def _on_leave(self, _event):
+        """Скрыть подсказку при уходе мыши с оси."""
+        if self._tooltip.get_visible():
+            self._tooltip.set_visible(False)
+            self.canvas.draw_idle()
 
 
 # ═══════════════════════════════════════════════════════════
@@ -1110,7 +1194,7 @@ class PerformanceTab(QWidget):
             monthly_vals = [p[1] for p in twr_points]
             pos = [v if v >= 0 else 0.0 for v in monthly_vals]
             neg = [v if v < 0 else 0.0 for v in monthly_vals]
-            self.ax.bar(x, pos, color=ui_theme_qt.ACCENT_STRONG, width=0.65,
+            self.ax.bar(x, pos, color=ui_theme_qt.POSITIVE, width=0.65,
                         edgecolor='none')
             self.ax.bar(x, neg, color=ui_theme_qt.DANGER, width=0.65,
                         edgecolor='none')
@@ -1120,7 +1204,7 @@ class PerformanceTab(QWidget):
             for i, v in enumerate(monthly_vals):
                 if v >= 0:
                     self.ax.text(i, v, f"{v:+.2f}%", ha='center', va='bottom',
-                                 color=ui_theme_qt.ACCENT_STRONG, fontsize=7)
+                                 color=ui_theme_qt.POSITIVE, fontsize=7)
                 else:
                     self.ax.text(i, v, f"{v:+.2f}%", ha='center', va='top',
                                  color=ui_theme_qt.DANGER, fontsize=7)
@@ -1134,7 +1218,7 @@ class PerformanceTab(QWidget):
         else:
             # График накопительного TWR
             values = [p[2] for p in twr_points]
-            line_color = (ui_theme_qt.ACCENT_STRONG if twr_total >= 0
+            line_color = (ui_theme_qt.POSITIVE if twr_total >= 0
                           else ui_theme_qt.DANGER)
             self.ax.plot(x, values, color=line_color, linewidth=2, marker='o',
                          markersize=4)

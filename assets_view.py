@@ -16,8 +16,9 @@
   «Итого» (активы + кэш счёта, по числу group_total из модели) прижато к
   правому краю видимой области (при прокрутке не теряется), текст
   полужирный, фон BG темы (темнее фона строк в обеих темах); колонки
-  «Стоимость», «НКД, ₽», «Лот», «Дата обновления», «Дата покупки»
-  расширяются по содержимому, чтобы числа, лоты и даты не обрезались;
+  «Стоимость», «НКД, ₽», «Лот», «Дата покупки» расширяются по содержимому,
+  чтобы числа, лоты и даты не обрезались; несвежая цена отмечается ⚠ рядом
+  с названием бумаги (подсказка содержит дату или причину отсутствия данных);
   групповые строки не участвуют в сортировке и остаются наверху групп;
 - сортировка кликом по заголовку — по СЫРЫМ значениям (не по отформатированной
   строке) и внутри групп: заголовки брокеров остаются наверху своих групп,
@@ -65,6 +66,7 @@ import app_config
 import ofz
 import ui_kit
 import ui_theme_qt
+from snapshot_guard import get_assets_update_date
 from api_client import (fetch_price, is_connected, _fetch_bond_static,
                         _fetch_share_static, fetch_ticker_static)
 from database import (
@@ -88,13 +90,12 @@ _TYPE_UI_MAP = {'акция': 'акция', 'облигация': 'облига�
 # «Стоимость» 75→83 (замер по тексту «131 914,58»).
 # Часть 2 «Спреда к ОФЗ»: «Спред к ОФЗ» — 90 px под заголовок.
 # Точная настройка (30.12.2026): «Лот» 68→73 (+5), «Сред. цена» 92→87 (-5).
-_COLUMN_WIDTHS = [112, 60, 80, 60, 60, 90, 60, 73, 87, 95, 83, 73, 112, 90, 60]
+_COLUMN_WIDTHS = [120, 60, 80, 60, 60, 90, 60, 73, 87, 95, 83, 73, 90, 60]
 
 # Колонки, минимальная ширина которых задаётся по содержимому: числа
 # вида «131 914,58», лоты «1 000» и даты «2026-12-27» не должны
 # обрезаться многоточием.
-_CONTENT_FIT_HEADERS = ('Стоимость', 'НКД, ₽', 'Лот', 'Дата обновления',
-                        'Дата покупки')
+_CONTENT_FIT_HEADERS = ('Стоимость', 'НКД, ₽', 'Лот', 'Дата покупки')
 
 # Панель операций: единая высота контролов и отступы между группами.
 _TOOLBAR_H = 32      # высота кнопок и дропдауна ряда
@@ -652,12 +653,12 @@ class AssetsView(QWidget):
     # -- создание интерфейса ---------------------------------------------------
 
     def _asset_columns(self):
-        """Описание 15 колонок.
+        """Описание 14 колонок.
 
         key — сырое значение для сортировки; display_key — заранее
-        посчитанная строка отображения (стрелка направления, «нет данных»);
-        tooltip_key — ключ строки с подсказкой ячейки (В.3: пометка
-        устаревшей цены спрятана в tooltip, в ячейке — чистая дата);
+        посчитанная строка отображения (стрелка направления, «нет данных»,
+        ⚠ у несвежей цены); tooltip_key — ключ строки с подсказкой ячейки
+        (В.3: дата несвежей цены или причина отсутствия данных);
         fmt — формат числа при отсутствии display_key.
         «Изм.%» — изменение текущей цены относительно средней цены покупки:
         считается на лету при отрисовке, в БД не хранится (key — сырое
@@ -667,7 +668,8 @@ class AssetsView(QWidget):
         облигации, остальным — пустая ячейка (не «—»).
         """
         return [
-            {'header': 'Бумага', 'key': 'name'},
+            {'header': 'Бумага', 'key': 'name',
+             'display_key': 'name_display', 'tooltip_key': 'fresh_tooltip'},
             {'header': 'Доля, %', 'key': 'pct_val',
              'display_key': 'pct_display', 'align': 'center'},
             {'header': 'Ставка %', 'key': 'coupon_val',
@@ -689,9 +691,6 @@ class AssetsView(QWidget):
              'fmt': ui_kit.format_number},
             {'header': 'НКД, ₽', 'key': 'aci_val',
              'display_key': 'aci_display', 'align': 'right'},
-            {'header': 'Дата обновления', 'key': 'last_update',
-             'display_key': 'update_display', 'tooltip_key': 'update_tooltip',
-             'align': 'center'},
             {'header': 'Дата покупки', 'key': 'purchase_date',
              'align': 'center'},
             {'header': 'Валюта', 'key': 'currency', 'align': 'center'},
@@ -860,9 +859,9 @@ class AssetsView(QWidget):
             # А.5: жёлтый фон строки сильнее — цветного фона ячейки нет,
             # цвет текста по знаку сохраняем.
             return (ui_theme_qt.DRAWDOWN_ROW,
-                    ui_theme_qt.ACCENT_STRONG if chg > 0 else ui_theme_qt.DANGER)
+                    ui_theme_qt.POSITIVE if chg > 0 else ui_theme_qt.DANGER)
         if chg > 0:
-            return (ui_theme_qt.ACCENT_SOFT, ui_theme_qt.ACCENT_STRONG)
+            return (ui_theme_qt.POSITIVE_SOFT, ui_theme_qt.POSITIVE)
         return (ui_theme_qt.DANGER_SOFT, ui_theme_qt.DANGER)
 
     def _set_status(self, text):
@@ -959,6 +958,8 @@ class AssetsView(QWidget):
     def refresh(self):
         """Пересобрать таблицу: поиск, группировка по брокерам, подсветка."""
         self._dd = get_drawdown_settings()
+        # Метка последнего цикла, в котором успешно записана хотя бы одна цена.
+        cycle_ts = get_assets_update_date()
 
         # Загрузка данных.
         # При активном поиске — всегда по всем счетам (без учёта фильтра
@@ -1033,7 +1034,8 @@ class AssetsView(QWidget):
                 for asset in broker_assets:
                     row = self._render_asset_row(asset, rates,
                                                  price_directions,
-                                                 basket=basket)
+                                                 basket=basket,
+                                                 cycle_ts=cycle_ts)
                     rendered.append(row)
                     group_assets_total += row["total_value"]
 
@@ -1046,6 +1048,7 @@ class AssetsView(QWidget):
                 group_name = broker_name if broker_name != "—" else "Не указан"
                 rows.append({'kind': 'group', 'id': None,
                              'name': group_name,
+                             'name_display': group_name,
                              'group_total': portfolio_total})
 
                 # Второй проход: % портфеля (доля стоимости в итоге счёта)
@@ -1112,11 +1115,14 @@ class AssetsView(QWidget):
             if need + pad > header.sectionSize(col_index):
                 header.resizeSection(col_index, need + pad)
 
-    def _render_asset_row(self, asset, rates, price_directions, basket=None):
+    def _render_asset_row(self, asset, rates, price_directions, basket=None,
+                          cycle_ts=None):
         """Посчитать строку отображения одного актива (первый проход refresh).
 
         basket — строки эталонной корзины ОФЗ (get_ofz_basket) для Spread
         «Спреда к ОФЗ»; None/пусто — колонка пустая у всех.
+        cycle_ts — метка последнего успешного цикла обновления цен; используется
+        для индикатора свежести вместо отдельной колонки с датой.
         """
         currency = self._get_currency_from_asset(asset)
 
@@ -1138,28 +1144,26 @@ class AssetsView(QWidget):
         type_map = {"акция": "Акция", "облигация": "Облигация", "etf": "ETF"}
         display_type = type_map.get(asset["asset_type"], asset["asset_type"])
 
-        # Название бумаги
+        # Название бумаги и индикатор свежести (В.3). ⚠ живёт только в
+        # display_key, поэтому сортировка остаётся по сырому названию.
         name = asset["name"] or "—"
-
-        # Текущая цена и дата обновления
         current_price = asset["current_price"] or 0
         last_update = asset["last_update"]
 
-        # Проверяем актуальность цены
-        is_stale = self._is_price_stale(last_update)
+        fresh_flag = current_price <= 0 or not last_update
+        fresh_tooltip = "Нет данных по цене" if fresh_flag else None
+        if not fresh_flag:
+            price_date = last_update[:10].replace('-', '.')
+            # Не обновлялась в последнем успешном цикле ИЛИ старше суток.
+            if last_update != cycle_ts or self._is_price_stale(last_update):
+                fresh_flag = True
+                fresh_tooltip = f"Цена от {price_date}"
+        name_display = f"⚠ {name}" if fresh_flag else name
 
-        # В.3: в ячейке — чистая дата (колонка уже на 117 px), а пометка
-        # устаревшей цены спрятана в tooltip ячейки (tooltip_key колонки).
-        update_tooltip = None
         if current_price > 0:
             price_str = ui_kit.format_number(current_price)
-            update_display = last_update[:10] if last_update else "never"
-            if is_stale and last_update:
-                update_tooltip = (f"Цена устарела: не обновлялась "
-                                  f"с {last_update[:10]}")
         else:
             price_str = "нет данных"
-            update_display = "never"
 
         # Стрелка показывается только рядом с реальной текущей ценой.
         direction = price_directions.get(asset["id"])
@@ -1245,6 +1249,8 @@ class AssetsView(QWidget):
             'kind': 'asset',
             'id': asset["id"],
             'name': name,
+            'name_display': name_display,
+            'fresh_tooltip': fresh_tooltip,
             'pct_display': None,
             'pct_val': None,
             'coupon_display': coupon_display,
@@ -1263,9 +1269,6 @@ class AssetsView(QWidget):
             'total_value': total_rub,
             'aci_display': aci_str,
             'aci_val': aci_val,
-            'update_display': update_display,
-            'update_tooltip': update_tooltip,
-            'last_update': last_update,
             'purchase_date': asset["purchase_date"],
             'currency': currency,
             'cmp_tag': cmp_tag,

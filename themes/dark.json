@@ -1,6 +1,6 @@
 {
     "name": "dark",
-    "comment": "Тёмная тема ФинРост. Значения сверены с макетом www/finrost_ui_preview.html (вариант B): фон #24272e, панели #2d313a, активный пункт и primary-кнопка — бирюзовые #22c1ae, текст на акценте тёмный #0d2430. Финально сверяется на реальных окнах.",
+    "comment": "Тёмная тема ФинРост. Активный пункт и primary-кнопка — бирюзовые #22c1ae; positive/positive_soft дублируют accent_strong/accent_soft для семантики прибыли и сохраняют прежнюю зелёную палитру.",
     "colors": {
         "bg": "#24272e",
         "surface": "#2d313a",
@@ -11,6 +11,8 @@
         "accent": "#22c1ae",
         "accent_strong": "#7fd6a3",
         "accent_soft": "#23402f",
+        "positive": "#7fd6a3",
+        "positive_soft": "#23402f",
         "on_accent": "#0d2430",
         "danger": "#f0948e",
         "danger_soft": "#4a2422",

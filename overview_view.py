@@ -402,7 +402,7 @@ class OverviewView(QWidget):
                 body, color = '—', None
             else:
                 body = f'{_fmt_signed(value)} ₽'
-                color = (ui_theme_qt.ACCENT_STRONG if value > 0
+                color = (ui_theme_qt.POSITIVE if value > 0
                          else ui_theme_qt.DANGER if value < 0 else None)
             if color:
                 parts.append(f'{label} <span style="color: {color};">'
@@ -449,7 +449,7 @@ class OverviewView(QWidget):
         if value is None or value == 0:
             return None
         if value > 0:
-            return (ui_theme_qt.ACCENT_SOFT, ui_theme_qt.ACCENT_STRONG)
+            return (ui_theme_qt.POSITIVE_SOFT, ui_theme_qt.POSITIVE)
         return (ui_theme_qt.DANGER_SOFT, ui_theme_qt.DANGER)
 
     @staticmethod
@@ -687,7 +687,7 @@ class OverviewView(QWidget):
                 arrow = '▲ +' if pct > 0 else ('▼ ' if pct < 0 else '· ')
                 note = (f'{arrow}{_fmt_pct_signed(pct)} % · {month}: '
                         f'было {ui_kit.format_number(prev_rate)} ₽')
-                color = (ui_theme_qt.ACCENT_STRONG if pct > 0
+                color = (ui_theme_qt.POSITIVE if pct > 0
                          else ui_theme_qt.DANGER if pct < 0 else None)
             elif len(points) == 1:
                 note, color = 'история за один месяц', None
