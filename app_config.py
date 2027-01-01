@@ -56,6 +56,18 @@ def set_selected_account_id(account_id):
     save_config(cfg)
 
 
+def get_sidebar_collapsed():
+    """Сайдбар свёрнут (иконки вместо текста) — живёт между запусками."""
+    return bool(load_config().get('sidebar_collapsed', False))
+
+
+def set_sidebar_collapsed(collapsed):
+    """Сохранить состояние свёрнутости сайдбара (кнопка / Ctrl+B)."""
+    cfg = load_config()
+    cfg['sidebar_collapsed'] = bool(collapsed)
+    save_config(cfg)
+
+
 def get_assets_sort():
     """Сортировка вкладки «Активы»: (заголовок колонки, порядок) или None.
 

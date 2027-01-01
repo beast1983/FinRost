@@ -1,6 +1,6 @@
 {
     "name": "dark",
-    "comment": "Тёмная тема ФинРост. Активный пункт и primary-кнопка — бирюзовые #22c1ae; positive/positive_soft дублируют accent_strong/accent_soft для семантики прибыли и сохраняют прежнюю зелёную палитру.",
+    "comment": "Тёмная тема ФинРост («Тёмная бирюзовая»). Акцентная семья — бирюзовая: accent #22c1ae, accent_strong светлее #2dd4bf (hover и success-кнопки: Купить, Купон/Дивиденд), accent_soft тёмный оттенок #23403c; positive/positive_soft — независимый семантический зелёный прибыли (#7fd6a3).",
     "colors": {
         "bg": "#24272e",
         "surface": "#2d313a",
@@ -9,8 +9,8 @@
         "text": "#e6ebf3",
         "text_2": "#8d9aac",
         "accent": "#22c1ae",
-        "accent_strong": "#7fd6a3",
-        "accent_soft": "#23402f",
+        "accent_strong": "#2dd4bf",
+        "accent_soft": "#23403c",
         "positive": "#7fd6a3",
         "positive_soft": "#23402f",
         "on_accent": "#0d2430",

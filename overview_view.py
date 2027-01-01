@@ -6,15 +6,31 @@
   убыток» — итог года (переоценка открытых позиций + купоны и дивиденды
   + реализованный финрез продаж, В.7), доходность с начала года (TWR +
   XIRR), свежесть данных + кнопка «Обновить»;
-- «Счета» (стоимость, доля, P/L) и рядом «Кандидаты на продажу»
-  (счётчик сработавших лимитов просадки из настроек + кнопка
-  «Открыть Активы»);
-- «Прогресс к цели» — строкой под «Счета» (прогресс-бар, сумма из
-  суммы, процент, остаток; темп пополнений из срезов snapshots — если
-  не вычисляется, только остаток);
-- «Структура портфеля» (по типам бумаг) и «Курсы валют» (курсы из
-  истории + сравнение с предыдущим месяцем);
+- две панели по референс-макету (www/vision_themes_2026-12-31.html,
+  колонки 3:2): слева панель «Счета» (стоимость, доля, P/L) с секцией
+  «Прогресс к цели» под ней (прогресс-бар на всю ширину, процент
+  написан внутри заливки по центру заполненной части — _GoalBar;
+  подпись под баром в две строки: «Собрано … из …» / «осталось …
+  · темп …» — темп чистых пополнений за 12 завершённых месяцев из срезов
+   snapshots, если вычисляется);
+  справа панель
+  «Структура портфеля» (круговая диаграмма по типам бумаг + легенда:
+  доля, под ней сумма) с секцией «Курсы валют» под ней (ячейки-строки:
+  курсы из истории + сравнение с предыдущим месяцем);
+- «Кандидаты на продажу» — баннером на всю ширину внизу, перед
+  «Крупными позициями (top 10)» (счётчик сработавших лимитов просадки
+  из настроек + кнопка «Открыть Активы»);
 - «Крупные позиции (top 10)» — как раньше.
+
+Итерация «макет 31.12.2026» (решение пользователя): раскладка «Обзора»
+приведена к референс-макету www/vision_themes_2026-12-31.html — две
+объединённые панели («Счета» + «Прогресс к цели» слева; «Структура
+портфеля» + «Курсы валют» ячейками справа); «Структура портфеля» —
+круговая диаграмма (QPainter, без matplotlib) с легендой «доля, под ней
+сумма»; «Кандидаты на продажу» перенесены вниз (перед «Крупными
+позициями») и оформлены горизонтальным баннером; подпись «Прогресса к
+цели» разбита на две строки под прогресс-баром — одной строкой она не
+влезает по ширине (~100 символов) даже в ряд на всю ширину раздела.
 
 Итерация В.5 (решение пользователя): блоки «Лидеры и отстающие за день»
 и «Ближайшие купоны и погашения» удалены — дневная история оценок ещё
@@ -39,12 +55,14 @@ currency_rate_history (история курсов), настройки (цел�
 «Настроек → Валюты».
 
 Стилевых механизмов нет: карточки/метрики/таблицы — из ui_kit, цвета —
-из палитры темы (конвенция А.4), прогресс-бары — QSS из base.qss.
+из палитры темы (конвенция А.4), прогресс-бары — QSS из base.qss;
+круговая диаграмма структуры — самописный QPainter-виджет (_DonutChart).
 """
 
 from datetime import datetime
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar,
                                QScrollArea, QVBoxLayout, QWidget)
 
@@ -69,6 +87,127 @@ _TOP_COUNT = 10
 # Валюты, для которых приложение ведёт историю курсов — тот же набор,
 # что пишут snapshot_guard при обновлении цен и «Настройки → Валюты».
 _TRACKED_CURRENCIES = ('USD', 'EUR', 'CNY')
+
+
+def _type_color(type_name):
+    """Цвет типа бумаг на круговой диаграмме «Структуры портфеля».
+
+    Маппинг макета (www/vision_themes_2026-12-31.html): облигации —
+    акцент темы, акции — зелёный прибыли, ETF — предупреждающий;
+    прочие типы — info. Цвета читаются через модуль при сборке
+    раздела — при смене темы обновятся при перестроении (конвенция А.4).
+    """
+    return {'Облигация': ui_theme_qt.ACCENT,
+            'Акция': ui_theme_qt.POSITIVE,
+            'ETF': ui_theme_qt.WARNING}.get(type_name, ui_theme_qt.INFO)
+
+
+class _DonutChart(QWidget):
+    """Круговая диаграмма «Структуры портфеля» (макет: donut 110×110).
+
+    Сегменты — доли типов бумаг, рисуются QPainter-ом (виджет маленький,
+    matplotlib не нужен); фоновое кольцо — surface_2 темы. В центре —
+    доля и название крупнейшего типа. Цвета сегментов передаются
+    снаружи (_type_color) и фиксируются при сборке раздела — при смене
+    темы обновятся при перестроении вида.
+    """
+
+    SIZE = 120   # сторона виджета
+    RING = 14    # толщина кольца
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.segments = []   # [(доля 0..1, цвет)]
+        self.center_top = ''
+        self.center_bottom = ''
+
+    def set_data(self, segments, center_top, center_bottom):
+        """Сегменты + подпись центра; обновить отрисовку."""
+        self.segments = segments
+        self.center_top = center_top
+        self.center_bottom = center_bottom
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        rect = self.rect()
+        margin = self.RING // 2 + 2
+        ring_rect = rect.adjusted(margin, margin, -margin, -margin)
+        # Фоновое кольцо — видно только при пустом портфеле.
+        painter.setPen(QPen(QColor(ui_theme_qt.SURFACE_2), self.RING))
+        painter.drawArc(ring_rect, 0, 360 * 16)
+        # Сегменты: от «12 часов» по часовой (span отрицательный).
+        start = 90 * 16
+        for fraction, color in self.segments:
+            span = -int(round(fraction * 360 * 16))
+            if span:
+                painter.setPen(QPen(QColor(color), self.RING))
+                painter.drawArc(ring_rect, start, span)
+                start += span
+        # Подпись центра: доля крупнейшего типа + название (в столбик).
+        family = painter.font().family()
+        top_font = QFont(family, 12)
+        top_font.setBold(True)
+        bottom_font = QFont(family, 8)
+        top_h = QFontMetrics(top_font).height()
+        bottom_h = QFontMetrics(bottom_font).height()
+        top_y = int((rect.height() - top_h - bottom_h) / 2)
+        if self.center_top:
+            painter.setFont(top_font)
+            painter.setPen(QColor(ui_theme_qt.TEXT))
+            painter.drawText(QRect(0, top_y, rect.width(), top_h),
+                             Qt.AlignCenter, self.center_top)
+        if self.center_bottom:
+            painter.setFont(bottom_font)
+            painter.setPen(QColor(ui_theme_qt.TEXT_2))
+            painter.drawText(QRect(0, top_y + top_h, rect.width(), bottom_h),
+                             Qt.AlignCenter, self.center_bottom)
+
+
+class _GoalBar(QProgressBar):
+    """Прогресс-бар «Прогресса к цели» с процентом внутри заполненной части.
+
+    Сам бар и его акцентная заливка рисуются QSS (themes/base.qss);
+    класс лишь дописывает текст процента — по центру зоны заливки,
+    полужирным, цветом on_accent темы (токен «текст поверх акцента»:
+    белый на светлых темах, тёмный — на тёмных; контрастность
+    гарантирована для всех 7 палитр). Шрифт — как font-size
+    QProgressBar в QSS (токен small темы). Если заливка уже надписи,
+    текст не рисуется, чтобы не вылезать на фон.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setTextVisible(False)  # штатный текст отключён — рисуем сами
+        self._label = ''
+
+    def set_percent_label(self, text):
+        """Текст процента внутри заливки ('' — не рисовать)."""
+        self._label = text
+        self.update()
+
+    def paintEvent(self, _event):
+        super().paintEvent(_event)  # QSS: фон, рамка, акцентная заливка
+        if not self._label:
+            return
+        # Геометрия заливки по QSS: рамка 1px + margin чанка 1px.
+        fraction = self.value() / max(1, self.maximum())
+        left = 2
+        right = left + int((self.width() - 2 * left) * fraction)
+        fonts = ui_theme_qt.fonts()
+        font = QFont(str(fonts.get('family', 'Segoe UI')),
+                     int(fonts.get('small', 9)))
+        font.setBold(True)  # цифры процента — полужирные (решение пользователя)
+        painter = QPainter(self)
+        painter.setFont(font)
+        text_w = QFontMetrics(font).horizontalAdvance(self._label)
+        if right - left < text_w + 8:
+            return  # заливка уже надписи — не рисуем (см. docstring)
+        painter.setPen(QColor(ui_theme_qt.ON_ACCENT))
+        painter.drawText(QRect(left, 0, right - left, self.height()),
+                         Qt.AlignCenter, self._label)
 
 
 # -- форматтеры (форматы ui_kit + знак для P/L) ---------------------------------
@@ -215,60 +354,99 @@ class OverviewView(QWidget):
             row1.addWidget(card, 1)
         layout.addLayout(row1)
 
-        # -- ряд 2: Счета | Кандидаты на продажу -------------------------------
+        # -- ряд 2: две панели макета (grid2) ------------------------------------
+        # Левая панель (3): «Счета» и секцией под ней «Прогресс к цели»;
+        # правая (2): «Структура портфеля» (круговая диаграмма + легенда)
+        # и секцией под ней «Курсы валют» ячейками — как в макете
+        # www/vision_themes_2026-12-31.html.
+        left_panel = ui_kit.Card()
+        left_lay = QVBoxLayout(left_panel)
+        left_lay.setContentsMargins(10, 10, 10, 10)
+        left_lay.setSpacing(6)
+        acc_title = QLabel('Счета')
+        acc_title.setObjectName('cardTitle')
+        left_lay.addWidget(acc_title)
+        acc_hint = ui_kit.MutedLabel('P/L — по текущим активам; охват — все счета.')
+        acc_hint.setWordWrap(True)
+        left_lay.addWidget(acc_hint)
         self.acc_model = ui_kit.TableModel(self._account_columns(),
                                            cell_colors=self._sign_cell_colors)
         self.acc_table = ui_kit.make_table(self.acc_model)
         self.acc_table.horizontalHeader().resizeSection(0, 170)
-        acc_card = self._make_card(
-            'Счета', self.acc_table,
-            'P/L — по текущим активам; охват — все счета.')
-        self.cand_card, self.cand_metric, self.cand_sub = \
-            self._metric_card('Кандидаты на продажу')
-        cand_row = QHBoxLayout()
-        cand_row.addStretch(1)
-        cand_row.addWidget(ui_kit.make_button('Открыть Активы', 'secondary',
-                                              self._open_assets))
-        self.cand_card.layout().addLayout(cand_row)
-        row2 = QHBoxLayout()
-        row2.setSpacing(10)
-        row2.addWidget(acc_card, 3)
-        row2.addWidget(self.cand_card, 2)
-        layout.addLayout(row2)
-
-        # -- ряд 3: Прогресс к цели — строкой под «Счета» -------------------------
-        goal_card = ui_kit.Card()
-        goal_lay = QHBoxLayout(goal_card)
-        goal_lay.setContentsMargins(10, 8, 10, 8)
-        goal_lay.setSpacing(10)
+        left_lay.addWidget(self.acc_table)
+        # Секция «Прогресс к цели» под таблицей счетов.
         goal_title = QLabel('Прогресс к цели')
         goal_title.setObjectName('cardTitle')
-        goal_lay.addWidget(goal_title)
-        self.goal_bar = QProgressBar()
+        left_lay.addSpacing(6)
+        left_lay.addWidget(goal_title)
+        # Процент пишется внутри заливки — сам бар _GoalBar дорисовывает
+        # текст по центру заполненной части (см. класс выше).
+        self.goal_bar = _GoalBar()
         self.goal_bar.setRange(0, 100)
         self.goal_bar.setValue(0)
-        self.goal_bar.setTextVisible(False)
-        goal_lay.addWidget(self.goal_bar, 2)
+        left_lay.addWidget(self.goal_bar)
+        # Подпись под полосой, в две строки («Собрано…» / «осталось…») —
+        # одной строкой не влезает по ширине; wordWrap — страховка.
         self.goal_caption = ui_kit.MutedLabel('Цель не задана')
         self.goal_caption.setWordWrap(True)
-        goal_lay.addWidget(self.goal_caption, 3)
-        layout.addWidget(goal_card)
+        left_lay.addWidget(self.goal_caption)
+        left_lay.addStretch(1)
 
-        # -- ряд 4: Структура портфеля | Курсы валют ------------------------------
-        self.struct_box = QVBoxLayout()
-        self.struct_box.setSpacing(6)
-        struct_card = self._boxed_card('Структура портфеля', self.struct_box)
-        self.rate_box = QVBoxLayout()
-        self.rate_box.setSpacing(6)
-        rate_card = self._boxed_card(
-            'Курсы валют', self.rate_box,
+        right_panel = ui_kit.Card()
+        right_lay = QVBoxLayout(right_panel)
+        right_lay.setContentsMargins(10, 10, 10, 10)
+        right_lay.setSpacing(6)
+        struct_title = QLabel('Структура портфеля')
+        struct_title.setObjectName('cardTitle')
+        right_lay.addWidget(struct_title)
+        # Диаграмма слева, легенда (доля, под ней сумма) справа — как в макете.
+        struct_row = QHBoxLayout()
+        struct_row.setSpacing(10)
+        self.donut = _DonutChart()
+        struct_row.addWidget(self.donut, 0, Qt.AlignTop)
+        self.legend_box = QVBoxLayout()
+        self.legend_box.setSpacing(6)
+        struct_row.addLayout(self.legend_box, 1)
+        right_lay.addLayout(struct_row)
+        # Секция «Курсы валют» под структурой: ячейки-строки (макет .tile).
+        rate_title = QLabel('Курсы валют')
+        rate_title.setObjectName('cardTitle')
+        right_lay.addSpacing(6)
+        right_lay.addWidget(rate_title)
+        rate_hint = ui_kit.MutedLabel(
             'Курсы — из истории («Настройки → Валюты»); сравнение с '
             'предыдущим месяцем истории.')
-        row5 = QHBoxLayout()
-        row5.setSpacing(10)
-        row5.addWidget(struct_card, 1)
-        row5.addWidget(rate_card, 1)
-        layout.addLayout(row5)
+        rate_hint.setWordWrap(True)
+        right_lay.addWidget(rate_hint)
+        self.rate_box = QVBoxLayout()
+        self.rate_box.setSpacing(0)
+        right_lay.addLayout(self.rate_box)
+        right_lay.addStretch(1)
+
+        row2 = QHBoxLayout()
+        row2.setSpacing(10)
+        row2.addWidget(left_panel, 3)
+        row2.addWidget(right_panel, 2)
+        layout.addLayout(row2)
+
+        # -- ряд 4: Кандидаты на продажу — баннер на всю ширину ------------------
+        # (перенесены вниз, перед «Крупными позициями» — решение пользователя;
+        # макет www/vision_themes_2026-12-31.html)
+        self.cand_card = ui_kit.Card()
+        cand_lay = QHBoxLayout(self.cand_card)
+        cand_lay.setContentsMargins(14, 10, 14, 10)
+        cand_lay.setSpacing(10)
+        cand_title = QLabel('Кандидаты на продажу')
+        cand_title.setObjectName('cardTitle')
+        self.cand_metric = ui_kit.MetricLabel('—')
+        self.cand_sub = ui_kit.MutedLabel('')
+        cand_lay.addWidget(cand_title, 0, Qt.AlignVCenter)
+        cand_lay.addWidget(self.cand_metric, 0, Qt.AlignVCenter)
+        cand_lay.addWidget(self.cand_sub, 1, Qt.AlignVCenter)
+        cand_lay.addWidget(ui_kit.make_button('Открыть Активы', 'secondary',
+                                              self._open_assets),
+                           0, Qt.AlignVCenter)
+        layout.addWidget(self.cand_card)
 
         # -- ряд 5: Крупные позиции top-10 -----------------------------------------
         self.top_model = ui_kit.TableModel(self._top_columns())
@@ -306,24 +484,6 @@ class OverviewView(QWidget):
         return card, metric, sub
 
     @staticmethod
-    def _boxed_card(title, box, hint=None):
-        """Карточка с заголовком, необязательной подписью и готовым блоком."""
-        card = ui_kit.Card()
-        lay = QVBoxLayout(card)
-        lay.setContentsMargins(10, 10, 10, 10)
-        lay.setSpacing(6)
-        label = QLabel(title)
-        label.setObjectName('cardTitle')
-        lay.addWidget(label)
-        if hint:
-            hint_label = ui_kit.MutedLabel(hint)
-            hint_label.setWordWrap(True)
-            lay.addWidget(hint_label)
-        lay.addLayout(box)
-        lay.addStretch(1)
-        return card
-
-    @staticmethod
     def _make_card(title, table, hint=None):
         """Карточка раздела: заголовок + необязательная подпись + таблица."""
         card = ui_kit.Card()
@@ -342,44 +502,55 @@ class OverviewView(QWidget):
         card_lay.addWidget(table, 1)
         return card
 
-    def _struct_row(self, type_name, total, share):
-        """Строка «Структуры портфеля»: тип + полоса доли + сумма."""
-        row = QWidget()
-        lay = QHBoxLayout(row)
+    def _legend_item(self, type_name, total, share_pct, color):
+        """Строка легенды диаграммы: квадрат цвета + тип и доля, под ней
+        сумма приглушённая («проценты, ниже сумма» — макет)."""
+        item = QWidget()
+        lay = QVBoxLayout(item)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        name = QLabel(type_name)
-        name.setMinimumWidth(90)
-        bar = QProgressBar()
-        bar.setRange(0, 100)
-        bar.setValue(int(share) if share is not None else 0)
-        bar.setTextVisible(False)
-        bar.setFixedHeight(10)
-        value = ui_kit.MutedLabel(
-            f'{ui_kit.format_money(total)} · {_fmt_pct(share)} %')
-        lay.addWidget(name)
-        lay.addWidget(bar, 1)
-        lay.addWidget(value)
-        return row
+        lay.setSpacing(0)
+        top_row = QHBoxLayout()
+        top_row.setSpacing(6)
+        square = QLabel()
+        square.setFixedSize(10, 10)
+        square.setStyleSheet(f'background: {color}; border-radius: 2px;')
+        name = QLabel(f'{type_name} — {_fmt_pct(share_pct)} %')
+        top_row.addWidget(square, 0, Qt.AlignVCenter)
+        top_row.addWidget(name, 0, Qt.AlignVCenter)
+        top_row.addStretch(1)
+        lay.addLayout(top_row)
+        amount = ui_kit.MutedLabel(ui_kit.format_money(total), caption=True)
+        amount_row = QHBoxLayout()
+        amount_row.setContentsMargins(16, 0, 0, 0)  # под текстом, не под квадратом
+        amount_row.addWidget(amount)
+        amount_row.addStretch(1)
+        lay.addLayout(amount_row)
+        return item
 
-    def _rate_row(self, currency, rate, note, note_color):
-        """Строка «Курсов валют»: код и курс + сравнение с прошлым месяцем.
+    def _rate_tile(self, currency, rate, note, note_color):
+        """Ячейка «Курсов валют» (макет: .tile): код слева, курс жирным
+        и сравнение с прошлым месяцем справа.
 
         note — текст изменения («▼ -0,6 % · ноябрь: было 82,37 ₽») или
         пояснение об отсутствии истории; note_color — цвет текста (или
-        None — приглушённый).
+        None — приглушённый). Разделитель между ячейками добавляет refresh.
         """
         w = QWidget()
         lay = QHBoxLayout(w)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(0, 3, 0, 3)
         lay.setSpacing(8)
-        name = QLabel(f'{currency} · {ui_kit.format_number(rate)} ₽')
-        name.setMinimumWidth(110)
+        name = QLabel(currency)
+        name.setMinimumWidth(40)
+        rate_label = QLabel(f'{ui_kit.format_number(rate)} ₽')
+        rate_font = rate_label.font()
+        rate_font.setBold(True)
+        rate_label.setFont(rate_font)
         note_label = ui_kit.MutedLabel(note)
         if note_color:
             note_label.setStyleSheet(f'color: {note_color};')
         lay.addWidget(name)
         lay.addStretch(1)
+        lay.addWidget(rate_label)
         lay.addWidget(note_label)
         return w
 
@@ -627,13 +798,20 @@ class OverviewView(QWidget):
         self.acc_model.set_rows(acc_rows)
         _fit_table(self.acc_table, len(acc_rows))
 
-        # -- Прогресс к цели (В.2) + темп пополнений ----------------------------------
+        # -- Прогресс к цели (В.2) + темп чистых пополнений ---------------------------
         goal = get_portfolio_goal()
         if goal:
             pct = total_all / goal * 100.0
             self.goal_bar.setValue(int(min(100, max(0, pct))))
+            # Тот же процент — внутри заливки бара (по центру заполненной
+            # части); если заливка узкая, _GoalBar текст не рисует.
+            self.goal_bar.set_percent_label(f'{_fmt_pct(pct)} %')
+            # Подпись в две строки под полосой: «Собрано … из …» /
+            # «осталось … · темп …» (макет 31.12.2026); одной строкой
+            # подпись не влезает по ширине. Процент в строке «Собрано…»
+            # не дублируем — он уже написан в заливке бара.
             caption = (f'Собрано {ui_kit.format_money(total_all)} из '
-                       f'{ui_kit.format_money(goal)} ({_fmt_pct(pct)} %) · '
+                       f'{ui_kit.format_money(goal)}\n'
                        f'осталось {ui_kit.format_money(goal - total_all)}')
             pace = self._deposit_pace()
             if pace:
@@ -641,6 +819,7 @@ class OverviewView(QWidget):
             self.goal_caption.setText(caption)
         else:
             self.goal_bar.setValue(0)
+            self.goal_bar.set_percent_label('')  # без цели — заливки нет
             self.goal_caption.setText(
                 'Цель не задана — укажите в «Настройках → Основные»')
 
@@ -657,8 +836,8 @@ class OverviewView(QWidget):
             'бумаг с сработавшими лимитами просадки' if count
             else 'лимиты просадки не сработали')
 
-        # -- Структура портфеля -----------------------------------------------------------
-        self._clear_layout(self.struct_box)
+        # -- Структура портфеля: круговая диаграмма + легенда ---------------------------
+        self._clear_layout(self.legend_box)
         by_type = {}
         for item in items:
             row = by_type.setdefault(item['type'], {'type': item['type'],
@@ -666,17 +845,27 @@ class OverviewView(QWidget):
             row['total'] += item['total']
         type_rows = sorted(by_type.values(),
                            key=lambda r: r['total'], reverse=True)
+        segments = []
         for row in type_rows:
-            self.struct_box.addWidget(
-                self._struct_row(row['type'], row['total'],
-                                 share(row['total'])))
+            pct = share(row['total'])
+            color = _type_color(row['type'])
+            segments.append(((pct or 0.0) / 100.0, color))
+            self.legend_box.addWidget(
+                self._legend_item(row['type'], row['total'], pct, color))
+        top = type_rows[0] if type_rows else None
+        self.donut.set_data(
+            segments,
+            f'{_fmt_pct(share(top["total"]))} %' if top else '—',
+            top['type'].lower() if top else '')
 
         # -- Курсы валют: история курсов + сравнение с предыдущим месяцем ---------------
         # (В.5: вместо разреза по бумагам — курсы из currency_rate_history;
         # точку текущего месяца пишет snapshot_guard при обновлении цен.)
+        # Ячейки-строки (макет .tile) с разделителями между ними.
         self._clear_layout(self.rate_box)
         years = get_rate_history_years()
         year_from, year_to = min(years), max(years)
+        tiles = []
         for cur in _TRACKED_CURRENCIES:
             points = get_rate_history(cur, year_from, year_to)
             rate = points[-1][1] if points else rates.get(cur, 1.0)
@@ -693,7 +882,14 @@ class OverviewView(QWidget):
                 note, color = 'история за один месяц', None
             else:
                 note, color = 'истории курсов нет', None
-            self.rate_box.addWidget(self._rate_row(cur, rate, note, color))
+            tiles.append(self._rate_tile(cur, rate, note, color))
+        for i, tile in enumerate(tiles):
+            if i:
+                sep = QFrame()
+                sep.setFrameShape(QFrame.HLine)
+                sep.setStyleSheet(f'color: {ui_theme_qt.BORDER};')
+                self.rate_box.addWidget(sep)
+            self.rate_box.addWidget(tile)
 
         # -- Крупные позиции top-10 ------------------------------------------------------------
         top_rows = []
@@ -712,15 +908,20 @@ class OverviewView(QWidget):
         self.top_model.set_rows(top_rows)
         _fit_table(self.top_table, len(top_rows))
 
-    # -- темп пополнений -------------------------------------------------------------
+    # -- темп чистых пополнений ------------------------------------------------------
 
     @staticmethod
-    def _deposit_pace(months_back=6):
-        """Средний темп пополнений, ₽/мес (только завершённые месяцы).
+    def _deposit_pace(months_back=12):
+        """Средний темп чистых пополнений, ₽/мес — за последние 12
+        завершённых месяцев.
 
-        Текущий (неполный) месяц исключён; месяцы без среза не считаются.
-        0.0 — темп не вычисляется (пополнений не было), «Прогресс к цели»
-        тогда показывает только остаток.
+        Нетто = пополнения минус выводы по всем счетам: внутренние
+        переводы между своими счетами (например, перевод со Сбербанка
+        на ИИС в конце года) взаимно исключаются и не засчитываются
+        как новый приток денег. Текущий (неполный) месяц исключён;
+        месяцы без среза не считаются. 0.0 — темп не вычисляется
+        (чистых пополнений не было), «Прогресс к цели» тогда показывает
+        только остаток.
         """
         current_ym = datetime.now().strftime('%Y-%m')
         by_month = {}
@@ -728,7 +929,8 @@ class OverviewView(QWidget):
             ym = snap['date'][:7]
             if ym >= current_ym:
                 continue
-            by_month[ym] = by_month.get(ym, 0.0) + (snap['deposits'] or 0.0)
+            net = (snap['deposits'] or 0.0) - (snap['withdrawals'] or 0.0)
+            by_month[ym] = by_month.get(ym, 0.0) + net
         recent = sorted(by_month)[-months_back:]
         if not recent:
             return 0.0

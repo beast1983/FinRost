@@ -100,8 +100,8 @@ _EMBEDDED = {
             'text': '#e6ebf3',
             'text_2': '#8d9aac',
             'accent': '#22c1ae',
-            'accent_strong': '#7fd6a3',
-            'accent_soft': '#23402f',
+            'accent_strong': '#2dd4bf',
+            'accent_soft': '#23403c',
             'positive': '#7fd6a3',
             'positive_soft': '#23402f',
             'on_accent': '#0d2430',
@@ -149,10 +149,18 @@ QLabel#sidebarTitle { color: @sidebar_title; font-size: @title_pt; font-weight: 
 QLabel#sidebarSubtitle { color: @sidebar_subtitle; font-size: @small_pt; }
 QPushButton#navBtn {
     background-color: @sidebar; color: @sidebar_text; text-align: left;
-    border: none; padding: 10px 12px; font-weight: bold; border-radius: 0;
+    border: none; padding: 10px 12px 10px 42px; font-weight: bold; border-radius: 0;
 }
+QPushButton#navBtn[collapsed="true"] { padding: 11px 0; }
 QPushButton#navBtn:hover { background-color: @sidebar_hover; color: @sidebar_active; }
 QPushButton#navBtn:checked { background-color: @sidebar_active; color: @sidebar_active_text; }
+QPushButton#collapseBtn {
+    background-color: transparent; color: @sidebar_text; border: none;
+    padding: 7px 9px; font-weight: bold; text-align: left;
+}
+QPushButton#collapseBtn:hover { background-color: @sidebar_hover; color: @sidebar_title; }
+QPushButton#gearBtn { background-color: @surface; border: 1px solid @border; border-radius: 6px; }
+QPushButton#gearBtn:hover { background-color: @surface_2; }
 QPushButton {
     background-color: @surface; color: @text;
     border: 1px solid @border; border-radius: 6px; padding: 6px 12px;
@@ -186,7 +194,7 @@ QHeaderView::section {
     padding: 6px 8px; border-bottom: 1px solid @border;
 }
 QTabBar::tab { background-color: @surface_2; color: @text_2; padding: 8px 16px; }
-QTabBar::tab:selected { background-color: @surface; color: @accent_strong; }
+QTabBar::tab:selected { background-color: @surface; color: @sidebar_active; }
 QProgressBar {
     background-color: @surface_2; border: 1px solid @border;
     border-radius: 6px; text-align: center;

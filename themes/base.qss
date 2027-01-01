@@ -66,7 +66,8 @@ QLabel#cardTitle {
     color: @text;
 }
 
-/* 3. Сайдбар: логотип, пункты меню (checkable, активный — бирюзовый) */
+/* 3. Сайдбар: пункты меню (checkable, активный — бирюзовый), кнопка
+   сворачивания; аватар счёта рисуется кодом (sidebar.py, без QSS) */
 
 QLabel#sidebarTitle {
     color: @sidebar_title;
@@ -79,6 +80,10 @@ QLabel#sidebarSubtitle {
     font-size: @small_pt;
 }
 
+/* Пункты меню с SVG-иконками (иконки рисует код — sidebar.py): левый
+   отступ — запас под иконку в развёрнутом виде; в свёрнутом сайдбаре
+   текст заменяется иконкой по центру (свойство 'collapsed' ставит код). */
+
 QPushButton#navBtn {
     background-color: @sidebar;
     color: @sidebar_text;
@@ -86,9 +91,13 @@ QPushButton#navBtn {
     border: none;
     border-left: 3px solid @sidebar;
     border-radius: 0;
-    padding: 10px 12px;
+    padding: 10px 12px 10px 42px;
     font-weight: bold;
     font-size: @base_pt;
+}
+
+QPushButton#navBtn[collapsed="true"] {
+    padding: 11px 0;
 }
 
 QPushButton#navBtn:hover {
@@ -110,6 +119,26 @@ QPushButton#navBtn:checked:hover {
 QPushButton#navBtn:disabled {
     background-color: @sidebar;
     color: @sidebar_border;
+}
+
+/* Кнопка «Свернуть / развернуть» наверху сайдбара (макет .collapse-btn):
+   прозрачный фон; шеврон рисует код (sidebar.py), поэтому отступ справа
+   не нужен — текст короткий и прижат влево. */
+
+QPushButton#collapseBtn {
+    background-color: transparent;
+    color: @sidebar_text;
+    border: none;
+    border-radius: 9px;
+    padding: 7px 9px;
+    font-size: @small_pt;
+    font-weight: bold;
+    text-align: left;
+}
+
+QPushButton#collapseBtn:hover {
+    background-color: @sidebar_hover;
+    color: @sidebar_title;
 }
 
 /* 4. Кнопки: базовая + варианты (variant), :disabled
@@ -195,6 +224,18 @@ QPushButton[variant="secondary"]:disabled {
     color: @text_2;
     border: 1px solid @border;
 }
+
+/* Квадратная кнопка-шестерёнка в правом верхнем углу панели операций
+   («Активы»: меню второстепенных операций). Шестерёнка рисуется кодом
+   (assets_view._GearButton), цвет — из темы в момент отрисовки. */
+
+QPushButton#gearBtn {
+    background-color: @surface;
+    border: 1px solid @border;
+    border-radius: 6px;
+}
+
+QPushButton#gearBtn:hover { background-color: @surface_2; }
 
 /* 5. Поля ввода: QLineEdit, QComboBox (+popup), QSpinBox, QDateEdit, QTextEdit */
 
@@ -463,9 +504,12 @@ QTabBar::tab:hover:!selected {
     color: @text;
 }
 
+/* Цвет выбранной вкладки — как активный пункт меню слева (@sidebar_active),
+   а не @accent_strong: так вкладки совпадают с меню во всех темах
+   (кнопки остаются на @accent/@accent_strong). */
 QTabBar::tab:selected {
     background-color: @surface;
-    color: @accent_strong;
+    color: @sidebar_active;
     font-weight: bold;
 }
 

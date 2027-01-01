@@ -35,6 +35,7 @@ alternate-background-color — уступает. Поэтому зебра то�
 from PySide6.QtCore import (QAbstractTableModel, QDate, QItemSelectionModel,
                             QLocale, QModelIndex, Qt)
 from PySide6.QtGui import QColor, QFont
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit,
                                QDialogButtonBox, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit,
@@ -42,6 +43,34 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit,
                                QStylePainter, QTableView, QVBoxLayout, QWidget)
 
 import ui_theme_qt
+
+# ---------------------------------------------------------------------------
+# SVG-иконки: рендер в paintEvent (не QIcon), путь из sidebar.py /
+# assets_view.py. Цвет обводки подставляется при создании рендерера, а
+# код выбирает его из ui_theme_qt в момент отрисовки — при смене темы
+# иконки перекрашиваются сами, устаревшего QIcon не возникает.
+# ---------------------------------------------------------------------------
+
+_SVG_TEMPLATE = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+    'stroke="{color}" stroke-width="{width}" stroke-linecap="round" '
+    'stroke-linejoin="round">{body}</svg>'
+)
+
+# Кэш QSvgRenderer: ключ — (тело иконки, цвет, толщина). Комбинаций мало
+# (темы × состояния кнопок), чистка не нужна.
+_svg_renderers = {}
+
+
+def svg_renderer(body, color, stroke_width=2.0):
+    """QSvgRenderer для иконки 24×24 + цвет (кэшируется)."""
+    key = (body, color, stroke_width)
+    renderer = _svg_renderers.get(key)
+    if renderer is None:
+        svg = _SVG_TEMPLATE.format(color=color, width=stroke_width, body=body)
+        renderer = QSvgRenderer(svg.encode('utf-8'))
+        _svg_renderers[key] = renderer
+    return renderer
 
 
 # ---------------------------------------------------------------------------

@@ -58,8 +58,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox,
                                QApplication, QCheckBox, QComboBox, QCompleter,
                                QDialog, QDialogButtonBox, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMenu,
-                               QMessageBox, QPlainTextEdit, QStyle,
-                               QStyledItemDelegate, QTextEdit,
+                               QMessageBox, QPlainTextEdit, QPushButton,
+                               QStyle, QStyledItemDelegate, QTextEdit,
                                QVBoxLayout, QWidget)
 
 import app_config
@@ -101,6 +101,21 @@ _CONTENT_FIT_HEADERS = ('Стоимость', 'НКД, ₽', 'Лот', 'Дата
 _TOOLBAR_H = 32      # высота кнопок и дропдауна ряда
 _TOOLBAR_GAP = 24    # визуальный отступ между группами в одном ряду
 _TOOLBAR_VGAP = 8    # вертикальный зазор при переносе второй группы
+
+# Шестерёнка кнопки-меню в правом верхнем углу панели (Lucide «settings»:
+# stroke-путь 24×24 в том же стиле, что SVG-иконки сайдбара).
+_GEAR_SVG = (
+    '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25'
+    'a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73'
+    'l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73'
+    'l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73'
+    'V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25'
+    'a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73'
+    'l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73'
+    'l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25'
+    'a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>'
+    '<circle cx="12" cy="12" r="3"/>'
+)
 
 
 def _drawdown_alert(asset, avg, curr, currency, rates, dd):
@@ -397,6 +412,36 @@ def _tool_button(text, variant, slot):
     btn = ui_kit.make_button(text, variant, slot)
     btn.setFixedHeight(_TOOLBAR_H)
     return btn
+
+
+class _GearButton(QPushButton):
+    """Квадратная кнопка-шестерёнка в правом верхнем углу панели операций.
+
+    Клик открывает меню второстепенных операций («Перечитать» /
+    «Изменить» / «Удалить» — перенесены сюда с панелей 01.01.2027).
+    Шестерёнка рисуется в paintEvent, цвет обводки читается из темы в
+    момент отрисовки (ui_kit.svg_renderer) — при смене темы не
+    устаревает; рамка и hover — QSS (QPushButton#gearBtn в base.qss).
+    """
+
+    ICON_SIZE = 18
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName('gearBtn')
+        self.setFixedSize(_TOOLBAR_H, _TOOLBAR_H)
+        self.setToolTip('Второстепенные операции: Перечитать / Изменить / '
+                        'Удалить')
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        renderer = ui_kit.svg_renderer(_GEAR_SVG, ui_theme_qt.TEXT)
+        size = self.ICON_SIZE
+        x = (self.width() - size) // 2
+        y = (self.height() - size) // 2
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        renderer.render(painter, QRect(x, y, size, size))
 
 
 class _TwoGroupBar(QWidget):
@@ -712,14 +757,8 @@ class AssetsView(QWidget):
         self.toolbar.add_a(_tool_button('Продать', 'warning', self._sell_asset))
         self.toolbar.add_a(_tool_button('Купон/Дивиденд', 'success',
                                         self._credit))
-        self._edit_btn = _tool_button('Изменить', 'secondary',
-                                      self._edit_asset)
-        self._remove_btn = _tool_button('Удалить', 'danger', self._remove_asset)
-        # Активны только при выделенной строке актива (selectionChanged).
-        self._edit_btn.setEnabled(False)
-        self._remove_btn.setEnabled(False)
-        self.toolbar.add_a(self._edit_btn)
-        self.toolbar.add_a(self._remove_btn)
+        # «Изменить»/«Удалить» перенесены в меню шестерёнки справа вверху
+        # (01.01.2027) — см. _gear_btn ниже.
 
         # Группа 2 — операции над таблицей (идёт за первой через отступ).
         self._refresh_btn = _tool_button('Обновить цены', 'info',
@@ -731,8 +770,29 @@ class AssetsView(QWidget):
         self.toolbar.add_b(self._refresh_mode_combo)
         self.toolbar.add_b(_tool_button('Сохранить срез', 'info',
                                         self._save_snapshot))
-        self.toolbar.add_b(_tool_button('Перечитать', 'info', self.refresh))
-        layout.addWidget(self.toolbar)
+
+        # Шестерёнка в правом верхнем углу панели — второстепенные
+        # операции, перенесённые сюда с панелей («Перечитать» из группы
+        # таблиц и «Изменить»/«Удалить» из группы актива). «Изменить»/
+        # «Удалить» активны только при выделенной строке актива
+        # (selectionChanged → _update_row_actions).
+        self._gear_btn = _GearButton()
+        self._gear_menu = QMenu(self)
+        self._gear_menu.addAction('Перечитать', self.refresh)
+        self._gear_menu.addSeparator()
+        self._gear_edit_action = self._gear_menu.addAction(
+            'Изменить', self._edit_asset)
+        self._gear_remove_action = self._gear_menu.addAction(
+            'Удалить', self._remove_asset)
+        self._gear_edit_action.setEnabled(False)
+        self._gear_remove_action.setEnabled(False)
+        self._gear_btn.clicked.connect(self._show_gear_menu)
+        bar_row = QHBoxLayout()
+        bar_row.setContentsMargins(0, 0, 0, 0)
+        bar_row.setSpacing(8)
+        bar_row.addWidget(self.toolbar, 1)
+        bar_row.addWidget(self._gear_btn, 0, Qt.AlignTop)
+        layout.addLayout(bar_row)
 
         # Таблица + плавающая подсказка поиска.
         self.model = _AssetsTableModel(self._asset_columns(), [],
@@ -749,6 +809,14 @@ class AssetsView(QWidget):
         header.setStretchLastSection(False)
         for i, width in enumerate(_COLUMN_WIDTHS):
             header.resizeSection(i, width)
+        # Смена ширины → перераспределить излишек в «Бумагу»
+        # (_sync_name_column_width). Отложенно на один проход цикла
+        # событий: фильтр получает Resize раньше, чем QAbstractScrollArea
+        # обновит вьюпорт; одиночный таймер заодно гасит пачку событий
+        # в один вызов.
+        self._name_sync_timer = QTimer(self)
+        self._name_sync_timer.setSingleShot(True)
+        self._name_sync_timer.timeout.connect(self._sync_name_column_width)
         # Сортировка при открытии вкладки — та, что пользователь выбрал
         # кликом по заголовку (сохраняется в app_config, см. _save_sort);
         # если не сохранялась — стандартная «Доля, %» по убыванию (А.6).
@@ -1115,6 +1183,28 @@ class AssetsView(QWidget):
             if need + pad > header.sectionSize(col_index):
                 header.resizeSection(col_index, need + pad)
 
+    def _sync_name_column_width(self):
+        """Гибкая колонка «Бумага»: забирает свободную ширину вьюпорта.
+
+        Остальные колонки фиксированы (_COLUMN_WIDTHS + _fit_content_columns,
+        stretchLastSection отключён), поэтому при расширении вьюпорта
+        (свёрнутый сайдбар, разворот окна) справа от «Валюты» оставалась
+        бы пустая полоса. Весь излишек уходит в первую колонку «Бумага»
+        (предложение пользователя, 01.01.2027); при сужении она первой
+        сжимается, но не ниже _COLUMN_WIDTHS[0] — дальше остаётся
+        горизонтальный скроллбар, как и раньше.
+        """
+        header = self.table.horizontalHeader()
+        total = sum(header.sectionSize(i) for i in range(header.count()))
+        extra = self.table.viewport().width() - total
+        if extra > 0:
+            header.resizeSection(0, header.sectionSize(0) + extra)
+        elif extra < 0:
+            room = header.sectionSize(0) - _COLUMN_WIDTHS[0]
+            if room > 0:
+                header.resizeSection(0,
+                                     header.sectionSize(0) - min(room, -extra))
+
     def _render_asset_row(self, asset, rates, price_directions, basket=None,
                           cycle_ts=None):
         """Посчитать строку отображения одного актива (первый проход refresh).
@@ -1299,6 +1389,12 @@ class AssetsView(QWidget):
                     and event.button() == Qt.LeftButton
                     and self._on_table_click(event)):
                 return True
+        elif etype == QEvent.Type.Resize and obj is self.table:
+            # Смена ширины (свёрнутый/развёрнутый сайдбар, разворот окна) —
+            # свободное место уходит в колонку «Бумага», чтобы справа от
+            # последней колонки не оставалось пустой полосы. Вызов отложим:
+            # на этом моменте вьюпорт таблицы ещё старой ширины.
+            self._name_sync_timer.start(0)
         return super().eventFilter(obj, event)
 
     def _on_app_key(self, w, event):
@@ -1426,16 +1522,22 @@ class AssetsView(QWidget):
     # -- выбор строк -----------------------------------------------------------------
 
     def _update_row_actions(self, *_):
-        """Включить «Изменить»/«Удалить», только если среди выделенных строк
-        есть актив (заголовок группы брокера активом не считается)."""
+        """Включить пункты меню шестерёнки «Изменить»/«Удалить», только
+        если среди выделенных строк есть актив (заголовок группы брокера
+        активом не считается)."""
         has_asset = False
         for index in self.table.selectionModel().selectedRows():
             if (0 <= index.row() < len(self.model.rows)
                     and self.model.rows[index.row()].get('kind') == 'asset'):
                 has_asset = True
                 break
-        self._edit_btn.setEnabled(has_asset)
-        self._remove_btn.setEnabled(has_asset)
+        self._gear_edit_action.setEnabled(has_asset)
+        self._gear_remove_action.setEnabled(has_asset)
+
+    def _show_gear_menu(self):
+        """Меню второстепенных операций под кнопкой-шестерёнкой."""
+        self._gear_menu.exec(
+            self._gear_btn.mapToGlobal(self._gear_btn.rect().bottomLeft()))
 
     def _require_asset(self, warn_text, err_text):
         """Первый выделенный актив как sqlite3.Row; иначе None + сообщение.

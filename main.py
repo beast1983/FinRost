@@ -9,6 +9,13 @@
 заголовка и логотипа нет. Выбранный счёт хранится в app_config.json
 (selected_account_id) и переживает перезапуск.
 
+Сайдбар сворачивается (макет www/vision_themes_2026-12-31.html): кнопка
+«Свернуть» наверху панели и горячая клавиша Ctrl+B; состояние —
+app_config.json (sidebar_collapsed). В свёрнутом виде (68 px) у пунктов
+меню остаются SVG-иконки (виджеты — sidebar.py), а селектор счёта
+превращается в круглый аватар: первая буква имени счёта («∑» для
+«Все счета»), клик — меню выбора счёта.
+
 Отличия от tkinter-версии:
 - InvestmentApp -> MainWindow(QMainWindow);
 - enable_high_dpi()/apply_dpi_scaling() УДАЛЕНЫ: Qt6 сам делает
@@ -30,10 +37,10 @@ import sys
 import zipfile
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QSettings
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtCore import Qt, QSettings, QPoint
+from PySide6.QtGui import QIcon, QPixmap, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame,
-                                QHBoxLayout, QMainWindow, QPushButton,
+                                QHBoxLayout, QMainWindow, QMenu,
                                 QVBoxLayout, QWidget)
 
 import app_config
@@ -45,6 +52,7 @@ from assets_view import AssetsView
 from cuts_view import CutsView
 from overview_view import OverviewView
 from settings_view import SettingsView
+from sidebar import NAV_ICONS, AccountAvatar, CollapseButton, NavButton
 from transactions_view import TransactionsView
 from app_config import get_db_path as config_db_path
 from database import get_all_accounts, get_db_path, set_db_path
@@ -135,6 +143,10 @@ class MainWindow(QMainWindow):
         # и восстанавливается при запуске.
         self.selected_account_id = app_config.get_selected_account_id()
 
+        # Сайдбар свёрнут (иконки вместо текста)? Состояние переживает
+        # перезапуск (app_config.json, sidebar_collapsed).
+        self._sidebar_collapsed = app_config.get_sidebar_collapsed()
+
         # Направления изменения цен после ручного обновления.
         # Хранятся в главном окне, чтобы переживать пересоздание вкладок.
         self.price_directions = {}
@@ -174,27 +186,45 @@ class MainWindow(QMainWindow):
         root.addWidget(right, 1)
 
     def _build_sidebar(self):
-        """Селектор счёта над меню, 7 пунктов; «Настройки» прижаты к низу.
+        """Сворачиваемый сайдбар (макет 31.12.2026): кнопка сворачивания,
+        селектор счёта (комбобокс в развёрнутом виде / круглый аватар в
+        свёрнутом), 7 пунктов меню с SVG-иконками; «Настройки» прижаты
+        к низу панели.
 
         Логотип и подпись «ФинРост — учёт инвестиций» убраны: брендинг
         живёт только в заголовке окна (setWindowTitle + setWindowIcon).
+        Виджеты — sidebar.py; состояние свёрнутости переживает
+        перезапуск (app_config.json, sidebar_collapsed).
         """
-        sidebar = QFrame()
-        sidebar.setObjectName('sidebar')
-        sidebar.setFixedWidth(220)
-        side = QVBoxLayout(sidebar)
-        side.setContentsMargins(12, 16, 12, 12)
+        panel = QFrame()
+        panel.setObjectName('sidebar')
+        self._sidebar = panel
+        side = QVBoxLayout(panel)
         side.setSpacing(4)
 
-        # Селектор счёта — на месте бывшего логотипа, над пунктом «Счета»:
-        # мелкая подпись и дропдаун на всю ширину панели (длинные имена
-        # обрезаются многоточием, список — шире комбобокса).
-        side.addWidget(ui_kit.MutedLabel('Счёт', caption=True))
+        # Кнопка «Свернуть / развернуть» + горячая клавиша Ctrl+B (макет
+        # .collapse-btn; шеврон кнопка рисует сама — sidebar.py).
+        self.collapse_btn = CollapseButton()
+        self.collapse_btn.clicked.connect(self.toggle_sidebar)
+        side.addWidget(self.collapse_btn)
+        shortcut = QShortcut(QKeySequence('Ctrl+B'), self)
+        shortcut.activated.connect(self.toggle_sidebar)
+
+        # Селектор счёта — две реализации на одном месте: комбобокс
+        # (развёрнутый вид; длинные имена обрезаются многоточием) и
+        # круглый аватар (свёрнутый вид; клик — меню выбора счёта).
+        self.account_caption = ui_kit.MutedLabel('Счёт', caption=True)
+        side.addWidget(self.account_caption)
         self.account_combo = ui_kit.ElidedComboBox()
         self.account_combo.currentIndexChanged.connect(self._on_account_change)
         side.addWidget(self.account_combo)
+        self.account_avatar = AccountAvatar()
+        self.account_avatar.clicked.connect(self._show_account_menu)
+        side.addWidget(self.account_avatar, alignment=Qt.AlignHCenter)
         side.addSpacing(14)
 
+        # Пункты меню: иконка + название; в свёрнутом виде — только
+        # иконка (тултип с названием — всегда).
         self.menu_titles = ['Обзор', 'Счета', 'Активы', 'Транзакции',
                             'Срезы', 'Анализ', 'Настройки']
         self.menu_buttons = []
@@ -203,15 +233,85 @@ class MainWindow(QMainWindow):
             if index == len(self.menu_titles) - 1:
                 # Распорка: «Настройки» прижата к низу панели, как в макете.
                 side.addStretch(1)
-            btn = QPushButton(text)
-            btn.setObjectName('navBtn')
-            btn.setCheckable(True)
+            btn = NavButton(text, NAV_ICONS.get(text))
+            btn.setToolTip(text)
             group.addButton(btn)
             btn.clicked.connect(lambda _=False, i=index: self.show_section(i))
             side.addWidget(btn)
             self.menu_buttons.append(btn)
 
-        return sidebar
+        # Привести виджеты в соответствие сохранённому состоянию.
+        self._apply_sidebar_mode()
+        return panel
+
+    # -- сворачивание сайдбара --------------------------------------------------
+
+    def toggle_sidebar(self):
+        """Свернуть / развернуть сайдбар (кнопка или Ctrl+B); состояние
+        сохраняется в app_config.json."""
+        self._sidebar_collapsed = not self._sidebar_collapsed
+        app_config.set_sidebar_collapsed(self._sidebar_collapsed)
+        self._apply_sidebar_mode()
+
+    def _apply_sidebar_mode(self):
+        """Привести сайдбар в соответствие состоянию свёрнутости: ширина
+        (220 / 68 px), видимость селектора счёта, текст пунктов меню и
+        отступ под иконку (свойство 'collapsed' — см. base.qss; смена
+        динамического свойства требует repolish, как в ui_kit.set_variant).
+        """
+        collapsed = self._sidebar_collapsed
+        self._sidebar.setFixedWidth(68 if collapsed else 220)
+        self._sidebar.layout().setContentsMargins(
+            8 if collapsed else 12, 16, 8 if collapsed else 12, 12)
+        self.collapse_btn.set_collapsed(collapsed)
+        self.account_caption.setVisible(not collapsed)
+        self.account_combo.setVisible(not collapsed)
+        self.account_avatar.setVisible(collapsed)
+        for i, btn in enumerate(self.menu_buttons):
+            btn.setText('' if collapsed else self.menu_titles[i])
+            btn.setProperty('collapsed', collapsed)
+            style = btn.style()
+            style.unpolish(btn)
+            style.polish(btn)
+            btn.update()
+        self._update_avatar()
+
+    def _show_account_menu(self):
+        """Меню выбора счёта по клику на аватар свёрнутого сайдбара
+        (макет .account-pop): «Все счета» + список счетов, выбранный
+        отмечен галочкой."""
+        menu = QMenu(self)
+        all_action = menu.addAction('Все счета')
+        all_action.setCheckable(True)
+        all_action.setChecked(self.selected_account_id == 0)
+        all_action.triggered.connect(lambda: self._apply_account_selection(0))
+        menu.addSeparator()
+        for account in get_all_accounts():
+            action = menu.addAction(self._account_display(account))
+            action.setCheckable(True)
+            action.setChecked(int(account['id']) == self.selected_account_id)
+            action.triggered.connect(
+                lambda _=False, aid=int(account['id']):
+                self._apply_account_selection(aid))
+        # Попап справа от аватара (как в макете: left: 76px).
+        pos = self.account_avatar.mapToGlobal(
+            QPoint(self.account_avatar.width() + 4, 0))
+        menu.exec(pos)
+
+    def _update_avatar(self):
+        """Буква аватара свёрнутого сайдбара: первая заглавная буква имени
+        счёта («Сбербанк» → «С», «ВТБ» → «В»); для «Все счета» — «∑»
+        (решение пользователя, 01.01.2027). Полное имя — в тултипе:
+        первые буквы у счетов могут повторяться."""
+        letter, tooltip = '∑', 'Все счета — сменить счёт'
+        if self.selected_account_id:
+            for account in get_all_accounts():
+                if int(account['id']) == self.selected_account_id:
+                    name = (account['name'] or '').strip()
+                    letter = name[0].upper() if name else '∑'
+                    tooltip = f'{self._account_display(account)} — сменить счёт'
+                    break
+        self.account_avatar.set_account(letter, tooltip)
 
     # -- счёт в комбобоксе ------------------------------------------------------
 
@@ -239,15 +339,31 @@ class MainWindow(QMainWindow):
                 longest = max(longest,
                               fm.horizontalAdvance(self.account_combo.itemText(i)))
             view.setMinimumWidth(min(longest + 40, 480))
+        # Аватар свёрнутого сайдбара — из того же списка (имя/буква счёта).
+        self._update_avatar()
 
     def _on_account_change(self, index):
-        """Смена счёта: id из currentData(), запись в настройки и refresh
-        живых view."""
+        """Смена счёта в комбобоксе: id из currentData()."""
         if index < 0:
             return
-        self.selected_account_id = int(self.account_combo.currentData() or 0)
+        self._apply_account_selection(
+            int(self.account_combo.currentData() or 0))
+
+    def _apply_account_selection(self, account_id):
+        """Общая логика выбора счёта (комбобокс или меню аватара в
+        свёрнутом сайдбаре): запись в настройки, синхронизация комбобокса
+        и refresh живых view."""
+        self.selected_account_id = int(account_id or 0)
         # Выбор счёта сохраняется между запусками (app_config.json).
         app_config.set_selected_account_id(self.selected_account_id)
+        # Комбобокс синхронизируем, чтобы оба селектора показывали один
+        # счёт; сигналы блокируем — иначе обработчик отработал бы дважды.
+        index = self.account_combo.findData(self.selected_account_id)
+        if index >= 0 and index != self.account_combo.currentIndex():
+            self.account_combo.blockSignals(True)
+            self.account_combo.setCurrentIndex(index)
+            self.account_combo.blockSignals(False)
+        self._update_avatar()
         account_id = self.selected_account_id if self.selected_account_id > 0 else None
 
         # Обновляем активы/транзакции и т.п. если они на экране.
